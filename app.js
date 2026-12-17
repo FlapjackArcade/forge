@@ -2,7 +2,7 @@
    weight, progress photos and records. Everything lives only on this phone. */
 (() => {
 'use strict';
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const STORE_KEY = 'forge-state';
 const DB_NAME = 'forge-app';
 
@@ -38,8 +38,9 @@ const pick = a => a[Math.floor(Math.random() * a.length)];
 /* ---------------- what you can train ---------------- */
 /* type: w = weight x reps, b = bodyweight reps (weight optional), t = timed hold (weight optional), c = cardio minutes (+distance) */
 const GROUPS = {quads:['Quads', 'legs'], hams:['Hamstrings & glutes', 'legs'], calves:['Calves', 'legs'], chest:['Chest', 'chest'], back:['Back', 'back'],
-  shoulders:['Shoulders', 'shoulders'], arms:['Arms', 'arms'], grip:['Grip & forearms', 'grip'], core:['Core', 'core'], cardio:['Cardio', 'engine']};
-const STATS = [['legs', '🦵', 'Legs'], ['back', '🧗', 'Back'], ['chest', '🛡️', 'Chest'], ['shoulders', '⛰️', 'Shoulders'], ['arms', '💪', 'Arms'], ['grip', '✊', 'Grip'], ['core', '🎯', 'Core'], ['engine', '🫁', 'Engine']];
+  shoulders:['Shoulders', 'shoulders'], arms:['Arms', 'arms'], grip:['Grip & forearms', 'grip'], core:['Core', 'core'], cardio:['Cardio', 'engine'],
+  neck:['Neck', 'armor'], tibs:['Shins & tibs', 'armor'], mob:['Mobility', 'core']};
+const STATS = [['legs', '🦵', 'Legs'], ['back', '🧗', 'Back'], ['chest', '🛡️', 'Chest'], ['shoulders', '⛰️', 'Shoulders'], ['arms', '💪', 'Arms'], ['grip', '✊', 'Grip'], ['core', '🎯', 'Core'], ['engine', '🫁', 'Engine'], ['armor', '🦴', 'Armor']];
 const statOf = g => (GROUPS[g] || GROUPS.core)[1];
 const statName = k => (STATS.find(s => s[0] === k) || STATS[0])[2];
 const statEmoji = k => (STATS.find(s => s[0] === k) || STATS[0])[1];
@@ -68,6 +69,32 @@ const EX_RAW = [
   ['rope', 'Jump rope', 'cardio', 'c', ['calves']], ['stairs', 'Stair climber', 'cardio', 'c', ['quads']], ['swim', 'Swim', 'cardio', 'c', ['back']],
   ['climb', 'Climbing session', 'back', 'c', ['grip', 'core']], ['bag', 'Heavy bag rounds', 'cardio', 'c', ['shoulders', 'core']], ['shadow', 'Shadowboxing', 'cardio', 'c', ['shoulders']],
   ['burpee', 'Burpees', 'cardio', 'b', ['chest', 'quads']],
+  /* 1.1: more lifts, fight and conditioning work, armor and mobility */
+  ['boxsquat', 'Box squat', 'quads', 'w', ['hams'], 1], ['pausesquat', 'Pause squat', 'quads', 'w', ['core'], 1], ['hacksquat', 'Hack squat', 'quads', 'w'],
+  ['cossack', 'Cossack squat', 'quads', 'b', ['hams', 'mob']], ['sissy', 'Sissy squat', 'quads', 'b'], ['jumpsquat', 'Jump squats', 'quads', 'b', ['cardio']],
+  ['boxjump', 'Box jumps', 'quads', 'b', ['calves']], ['revlunge', 'Reverse lunge', 'quads', 'w', ['hams']], ['horse', 'Horse stance', 'quads', 't', ['hams']],
+  ['revnordic', 'Reverse Nordic', 'quads', 'b'], ['trapdl', 'Trap bar deadlift', 'hams', 'w', ['quads', 'grip'], 1], ['sumo', 'Sumo deadlift', 'hams', 'w', ['quads', 'grip'], 1],
+  ['goodmorning', 'Good morning', 'hams', 'w', ['back'], 1], ['slrdl', 'Single-leg RDL', 'hams', 'w', ['core']],
+  ['floorpress', 'Floor press', 'chest', 'w', ['arms'], 1], ['inclinedb', 'Incline dumbbell press', 'chest', 'w', ['shoulders']], ['fingertip', 'Fingertip push-ups', 'chest', 'b', ['grip']],
+  ['clappush', 'Clap push-ups', 'chest', 'b', ['arms']], ['declinepush', 'Decline push-ups', 'chest', 'b', ['shoulders']],
+  ['arnold', 'Arnold press', 'shoulders', 'w', ['arms']], ['landmine', 'Landmine press', 'shoulders', 'w', ['chest', 'core']], ['reardelt', 'Rear delt fly', 'shoulders', 'w', ['back']],
+  ['pullapart', 'Band pull-apart', 'shoulders', 'b', ['back']], ['hspu', 'Handstand push-ups', 'shoulders', 'b', ['arms']], ['ytw', 'Y-T-W raises', 'shoulders', 'b', ['back']],
+  ['pendlay', 'Pendlay row', 'back', 'w', ['hams', 'arms'], 1], ['csrow', 'Chest-supported row', 'back', 'w', ['arms']], ['sealrow', 'Seal row', 'back', 'w', ['arms'], 1],
+  ['tbarrow', 'T-bar row', 'back', 'w', ['arms']], ['rackpull', 'Rack pull', 'back', 'w', ['hams', 'grip'], 1], ['muscleup', 'Muscle-ups', 'back', 'b', ['chest', 'arms']],
+  ['ropeclimb', 'Rope climb', 'back', 'b', ['grip', 'arms']],
+  ['preacher', 'Preacher curl', 'arms', 'w'], ['ohtri', 'Overhead tricep extension', 'arms', 'w'], ['benchdip', 'Bench dips', 'arms', 'b'], ['zottman', 'Zottman curl', 'arms', 'w', ['grip']],
+  ['wristroller', 'Wrist roller', 'grip', 't'], ['ricebucket', 'Rice bucket', 'grip', 't'], ['gripper', 'Hand gripper', 'grip', 'b'], ['towelhang', 'Towel hang', 'grip', 't', ['back']],
+  ['knuckleplank', 'Knuckle plank', 'grip', 't', ['core']],
+  ['pallof', 'Pallof press', 'core', 'b'], ['copenhagen', 'Copenhagen plank', 'core', 't', ['hams']], ['dragonflag', 'Dragon flag', 'core', 'b'], ['getup', 'Turkish get-up', 'core', 'w', ['shoulders']],
+  ['suitcase', 'Suitcase carry', 'core', 't', ['grip']], ['vup', 'V-ups', 'core', 'b'], ['woodchop', 'Cable woodchop', 'core', 'w', ['shoulders']],
+  ['neckcurl', 'Neck curl', 'neck', 'b'], ['neckext', 'Neck extension', 'neck', 'b'], ['neckside', 'Neck side raise', 'neck', 'b'], ['neckharness', 'Neck harness', 'neck', 'w'],
+  ['tibraise', 'Tibialis raise', 'tibs', 'b'], ['tibbar', 'Tib bar raise', 'tibs', 'w'], ['shinroll', 'Shin rolling', 'tibs', 't'], ['shinkick', 'Shin kicks on the bag', 'tibs', 'b', ['hams', 'core']],
+  ['sprint', 'Sprints', 'cardio', 'c', ['quads', 'hams']], ['sled', 'Sled push', 'cardio', 'c', ['quads']], ['sledge', 'Sledgehammer strikes', 'cardio', 'b', ['core', 'shoulders', 'grip']],
+  ['kicks', 'Bag kicks', 'cardio', 'c', ['hams', 'core']], ['padwork', 'Pad work', 'cardio', 'c', ['shoulders']], ['sparring', 'Sparring rounds', 'cardio', 'c', ['core']],
+  ['kata', 'Forms (kata)', 'cardio', 'c', ['core']], ['battlerope', 'Battle ropes', 'cardio', 'c', ['shoulders']], ['airbike', 'Air bike', 'cardio', 'c', ['quads']], ['hike', 'Hike', 'cardio', 'c', ['quads']],
+  ['deepsquat', 'Deep squat hold', 'mob', 't', ['quads']], ['couch', 'Couch stretch', 'mob', 't', ['quads']], ['pigeon', 'Pigeon stretch', 'mob', 't', ['hams']],
+  ['hipair', 'Hip airplanes', 'mob', 'b', ['hams']], ['thoracic', 'Thoracic extension', 'mob', 'b', ['back']], ['anklerock', 'Ankle rocks', 'mob', 'b', ['calves']],
+  ['splits', 'Split stretch', 'mob', 't', ['hams']], ['dislocates', 'Shoulder dislocates', 'mob', 'b', ['shoulders']], ['ninety', '90/90 hip switches', 'mob', 'b', ['hams']], ['catcow', 'Cat-cow', 'mob', 'b', ['back']],
 ];
 const EXB = EX_RAW.map(([id, name, g, type, g2 = [], bar = 0]) => ({id, name, g, type, g2, bar:!!bar}));
 const ALIAS = {squats:'squat', 'back squats':'squat', 'barbell squat':'squat', 'front squats':'fsquat', 'goblet squats':'goblet', lunges:'lunge', lunge:'lunge', 'split squat':'bss',
@@ -83,6 +110,17 @@ const ALIAS = {squats:'squat', 'back squats':'squat', 'barbell squat':'squat', '
   'jumping rope':'rope', 'stairmaster':'stairs', swimming:'swim', climbing:'climb', bouldering:'climb', 'rock climbing':'climb', 'bag work':'bag', 'heavy bag':'bag', boxing:'bag',
   'shadow boxing':'shadow', burpees:'burpee', 'mountain climber':'climbers', 'knuckle pushups':'knuckle', 'face pulls':'facepull', 'lateral raises':'lateral', 'side raises':'lateral',
   'pike pushups':'pike', 'bodyweight squat':'bwsquat', 'air squats':'bwsquat', 'step ups':'stepup', 'leg extensions':'legext', 'nordic curls':'nordic', 'kb swings':'kbswing', swings:'kbswing',
+  'box squats':'boxsquat', 'paused squat':'pausesquat', 'pause squats':'pausesquat', 'hack squats':'hacksquat', 'cossack squats':'cossack', 'jump squat':'jumpsquat', 'box jump':'boxjump',
+  'reverse lunges':'revlunge', 'trap bar deadlifts':'trapdl', 'hex bar deadlift':'trapdl', 'sumo deadlifts':'sumo', 'good mornings':'goodmorning', 'single leg rdl':'slrdl',
+  'floor presses':'floorpress', 'incline db press':'inclinedb', 'arnold presses':'arnold', 'landmine presses':'landmine', 'rear delt flys':'reardelt', 'reverse fly':'reardelt',
+  'band pull aparts':'pullapart', 'handstand pushups':'hspu', 'pendlay rows':'pendlay', 'chest supported rows':'csrow', 'seal rows':'sealrow', 't bar row':'tbarrow', 'rack pulls':'rackpull',
+  'muscle ups':'muscleup', 'preacher curls':'preacher', 'overhead extension':'ohtri', 'overhead tricep extensions':'ohtri', 'bench dip':'benchdip', 'zottman curls':'zottman',
+  'wrist rollers':'wristroller', 'grippers':'gripper', 'pallof presses':'pallof', 'copenhagen planks':'copenhagen', 'dragon flags':'dragonflag', 'turkish get ups':'getup', 'get ups':'getup',
+  'suitcase carries':'suitcase', 'woodchops':'woodchop', 'neck curls':'neckcurl', 'neck extensions':'neckext', 'tib raises':'tibraise', 'tibialis raises':'tibraise', 'tib bar':'tibbar',
+  'shin conditioning':'shinroll', 'shin kicks':'shinkick', 'sprint':'sprint', 'sled pushes':'sled', 'sledgehammer':'sledge', 'tire slams':'sledge', 'kicks':'kicks', 'kicking':'kicks',
+  'mitts':'padwork', 'pads':'padwork', 'sparring':'sparring', 'kata':'kata', 'forms':'kata', 'battle rope':'battlerope', 'assault bike':'airbike', 'echo bike':'airbike', 'hiking':'hike',
+  'deep squat':'deepsquat', 'couch stretches':'couch', 'pigeon pose':'pigeon', 'hip airplane':'hipair', 'thoracic extensions':'thoracic', 'ankle mobility':'anklerock', 'splits':'splits',
+  'dislocates':'dislocates', '90 90':'ninety', 'cat cow':'catcow', 'knuckle planks':'knuckleplank', 'fist plank':'knuckleplank',
   'chest flys':'fly', 'chest flies':'fly', 'back extensions':'backext', 'hyperextensions':'backext', 'plate pinches':'pinch', 'wall sits':'wallsit', 'l sit':'lsit', 'hollow body hold':'hollow'};
 
 /* ---------------- starter plans (yours to copy and change) ---------------- */
@@ -107,6 +145,12 @@ const STARTERS = [
     {id:'h1', name:'Home 1', items:[it('bwsquat', 4, 20), it('pushup', 4, 12), it('invrow', 3, 10), tm('plank', 3, 40)]},
     {id:'h2', name:'Home 2', items:[it('lunge', 3, 12), it('pike', 3, 8), it('bridge', 3, 15), it('burpee', 3, 10), it('deadbug', 3, 10)]},
     {id:'h3', name:'Home 3', items:[it('bss', 3, 10), it('dips', 3, 10), tm('wallsit', 3, 45), it('climbers', 3, 30), tm('sideplank', 2, 30)]}]},
+  {id:'p-armor', emoji:'🦴', name:'Iron body', blurb:'Strength plus the armor work a fighter needs: neck, shins, knuckles and grip. Conditioning starts light and builds over months, never through pain.', days:[
+    {id:'ib1', name:'Strength + neck', items:[it('trapdl', 3, 5), it('landmine', 3, 8), it('csrow', 3, 10), it('neckcurl', 2, 15), it('neckext', 2, 15), it('tibraise', 2, 20)]},
+    {id:'ib2', name:'Strikes + shins', items:[cm('rope', 5), cm('kicks', 8), it('sledge', 3, 15), tm('horse', 3, 45), tm('shinroll', 2, 60), tm('knuckleplank', 3, 30)]},
+    {id:'ib3', name:'Strength + grip', items:[it('squat', 3, 5), it('bench', 3, 5), it('pullup', 3, 6), tm('farmer', 3, 40), tm('ricebucket', 2, 60), tm('copenhagen', 2, 20)]}]},
+  {id:'p-tall', emoji:'📏', name:'Long-limb mobility', blurb:'Ten to fifteen minutes before you lift. Built for tall, long-legged lifters who fight their hips and ankles in the squat.', days:[
+    {id:'m1', name:'Before lifting', items:[it('anklerock', 2, 10), tm('couch', 2, 45), it('hipair', 2, 6), it('thoracic', 2, 10), it('dislocates', 2, 12), tm('deepsquat', 2, 45)]}]},
   {id:'p-fight', emoji:'🥊', name:'Fighter conditioning', blurb:'Rounds on the bag, rope and tough core work. Add it to any lifting plan or run it alone.', days:[
     {id:'f1', name:'Rounds', items:[cm('rope', 10), {ex:'bag', sets:5, s:180}, it('knuckle', 3, 15), it('twist', 3, 20)]},
     {id:'f2', name:'Engine', items:[cm('shadow', 8), it('burpee', 4, 12), it('climbers', 3, 40), tm('hollow', 3, 30), cm('run', 20)]}]},
@@ -119,7 +163,7 @@ function blank() {
     custom:[], plans:[], planId:'p-comeback', next:{}, old:{}, oldHit:{},
     workouts:[], active:null, weights:[], meas:[], photos:[], goals:[],
     xp:0, xpLog:[], daily:{}, weekBonus:{}, wins:{}, seen:{},
-    settings:{sound:true, motion:'full', theme:'ember', mode:'auto', simple:false, rest:90, lock:null},
+    settings:{sound:true, motion:'full', theme:'ember', mode:'auto', simple:false, rest:90, lock:null, voice:'drill', labs:true},
     updatedAt:Date.now()};
 }
 const isObj = o => o && typeof o === 'object' && !Array.isArray(o);
@@ -474,7 +518,7 @@ function evaluate() {
   if (all.grip >= 50) award('grip50'); if (all.core >= 50) award('core50');
   const cardioMin = ws.reduce((m, w) => m + w.items.reduce((k, x) => k + (exById(x.ex).type === 'c' ? x.sets.filter(s => s.done).reduce((j, s) => j + (+s.s || 0) / 60, 0) : 0), 0), 0);
   if (cardioMin >= 600) award('engine10');
-  const wk = credits(null, weekOf(today())); if (STATS.every(s => wk[s[0]] > 0)) award('balanced');
+  const wk = credits(null, weekOf(today())); if (STATS.filter(s => s[0] !== 'armor').every(s => wk[s[0]] > 0)) award('balanced');
   ws.forEach(w => { const h = new Date(w.start).getHours(); if (h >= 3 && h < 7) award('early'); if (h >= 22) award('late'); });
   const big = U() === 'kg' ? 4500 : 10000; if (ws.some(w => volume(w) >= big)) award('big');
   if (totalVolume() >= (U() === 'kg' ? 113000 : 250000)) award('whale');
@@ -514,25 +558,76 @@ function checkGoals() {
 }
 
 /* ---------------- the coach ---------------- */
+/* three ways to be talked to. Drill is the default: blunt, no excuses. Raw swears. */
+const VOICES = [['warm', 'Warm', 'Kind and encouraging.'], ['drill', 'Drill', 'Blunt. No excuses, no fluff.'], ['raw', 'Raw', 'Blunt with swearing. No filter at all.']];
+const voice = () => VOICES.some(v => v[0] === S.settings.voice) ? S.settings.voice : 'drill';
+const say = o => { const p = o[voice()] || o.drill; return Array.isArray(p) ? pick(p) : p; };
 function coachLines() {
   const out = [], ds = daysSince(), t = today(), wk = weekOf(t), cnt = weekCount(wk), tgt = S.profile.target, st = weekStreak(), nd = nextDay();
-  const name = S.profile.name ? `, ${S.profile.name}` : '';
-  if (ds === null) out.push(pick([`The first one is the hardest${name}. Keep it short today and just show up.`, `Day one${name}. Go light, learn the moves, and leave a little in the tank.`]));
-  else if (ds === 0) out.push(pick([`Done for today. Eat well and sleep: that's when the muscle gets built.`, `That's a day in the bank. Rest up, you earned it.`, `Workout logged. Tomorrow-you says thanks.`]));
-  else if (ds <= 2) out.push(pick([`You're rested and ready. ${nd ? nd.name + ' is up next.' : ''}`, `Good timing for the next one${name}. Keep the rhythm going.`]));
-  else if (ds <= 6) out.push(`It's been ${ds} days. Even 20 minutes keeps the fire lit.`);
-  else out.push(`Welcome back${name}. No guilt, just start a bit lighter than last time and build from there.`);
+  const name = S.profile.name ? `, ${S.profile.name}` : '', nx = nd ? nd.name : 'the next one';
+  if (ds === null) out.push(say({warm:[`The first one is the hardest${name}. Keep it short today and just show up.`, `Day one${name}. Go light, learn the moves, and leave a little in the tank.`],
+    drill:[`Day one${name}. Stop planning and start lifting.`, `Nobody gets strong reading an app. Pick up the bar.`],
+    raw:[`Day one${name}. Shut up and lift.`, `Stop overthinking it. Go get the first one over with.`]}));
+  else if (ds === 0) out.push(say({warm:[`Done for today. Eat well and sleep: that's when the muscle gets built.`, `That's a day in the bank. Rest up, you earned it.`],
+    drill:[`Done. Now eat protein and sleep. Growth happens in recovery.`, `One more in the bank. Don't undo it with junk and no sleep.`],
+    raw:[`Done. Hell yes. Eat, sleep, repeat.`, `That's how it's done. Go eat like you mean it.`]}));
+  else if (ds <= 2) out.push(say({warm:[`You're rested and ready. ${nd ? nx + ' is up next.' : ''}`, `Good timing for the next one${name}. Keep the rhythm going.`],
+    drill:[`${nx} is waiting. Get it done.`, `You're rested. No more excuses. ${nx} today.`, `You know you want this. Go.`],
+    raw:[`${nx}. Shut the fuck up and get it done.`, `You know you want this. Just get it over with.`, `Stop faking. Go lift.`]}));
+  else if (ds <= 6) out.push(say({warm:`It's been ${ds} days. Even 20 minutes keeps the fire lit.`,
+    drill:[`${ds} days off. That's long enough. Twenty minutes, today.`, `${ds} days. Excuses don't build muscle. Go.`],
+    raw:[`${ds} days? Stop faking. Get your ass in there.`, `${ds} days off. Quit the bullshit and do twenty minutes.`]}));
+  else out.push(say({warm:`Welcome back${name}. No guilt, just start a bit lighter than last time and build from there.`,
+    drill:[`Back${name}. Start lighter than you want and earn the rest.`, `You fell off. Everyone does. Winners get back on. Today.`],
+    raw:[`You fell off. So what. Get back on the damn bar.`, `Long break. Start light, but start today. No more talking.`]}));
   const left = tgt - cnt, dleft = 6 - daysBetween(wk, t);
-  if (ds !== 0 && left > 0 && left <= dleft + 1 && st > 0) out.push(`${plural(left, 'more workout')} this week keeps your ${plural(st, 'week')} streak alive.`);
-  else if (cnt >= tgt && ds !== 0) out.push(`Weekly goal already hit. Anything more is a bonus.`);
+  if (ds !== 0 && left > 0 && left <= dleft + 1 && st > 0) out.push(say({warm:`${plural(left, 'more workout')} this week keeps your ${plural(st, 'week')} streak alive.`,
+    drill:`${plural(left, 'more workout')} this week or your ${plural(st, 'week')} streak dies. Your call.`, raw:`${plural(left, 'more workout')} or the ${plural(st, 'week')} streak is dead. Don't let it die.`}));
+  else if (cnt >= tgt && ds !== 0) out.push(say({warm:`Weekly goal already hit. Anything more is a bonus.`, drill:`Weekly goal hit. Extra work is a bonus, not an excuse to skip next week.`, raw:`Weekly goal crushed. Anything else is gravy.`}));
   const c = credits(null, addDays(t, -13)), f = S.profile.focus || [];
   if (S.workouts.length >= 3) {
     const lows = STATS.map(s => s[0]).filter(k => f.includes(k)).sort((a, b) => c[a] - c[b]);
     const top = STATS.map(s => s[0]).sort((a, b) => c[b] - c[a])[0];
-    if (lows.length && c[top] >= 6 && c[lows[0]] < c[top] / 2) out.push(`${statName(lows[0])} are behind: ${nice(c[lows[0]])} sets in two weeks, next to ${nice(c[top])} for ${statName(top).toLowerCase()}.`.replace('Back are', 'Back is').replace('Core are', 'Core is').replace('Engine are', 'Your engine is').replace('Chest are', 'Chest is').replace('Grip are', 'Grip is'));
+    if (lows.length && c[top] >= 6 && c[lows[0]] < c[top] / 2) {
+      const lo = statName(lows[0]);
+      out.push(say({warm:`${lo} could use some love: ${nice(c[lows[0]])} sets in two weeks, next to ${nice(c[top])} for ${statName(top).toLowerCase()}.`,
+        drill:`${lo}: ${nice(c[lows[0]])} sets in two weeks. ${statName(top)}: ${nice(c[top])}. Stop skipping what you hate.`,
+        raw:`${lo}: ${nice(c[lows[0]])} sets in two weeks. Stop dodging it. ${lows[0] === 'legs' ? "Leg day is not optional." : 'Fix it.'}`}));
+    }
   }
   return out;
 }
+const DONE_POOL = {warm:['That counts. Every single one counts.', 'Showed up and put in the work. That is the whole secret.', "Stronger than the you who didn't go today.", 'Nice work. Go eat something good.'],
+  drill:['Done. That is how it gets built.', 'Another brick. Keep stacking.', 'No excuses today. Good.', 'You did the work. Now recover like you mean it.', 'The comeback is written one session at a time.'],
+  raw:['Hell yes. That was the job.', 'Done. Nobody can take that one back.', 'You stopped faking and did it. Respect.', 'Badass. Now go eat.', 'That is how you fucking do it.']};
+const doneLine = () => say(DONE_POOL);
+const restLine = () => say({warm:'Rest is up. Next set 💪', drill:['Rest is over. Up.', 'Time. Next set.'], raw:['Rest is over. Get up.', 'Quit resting. Next set.']});
+const oldLine = n => say({warm:`You matched your old best on ${n}. You're back 🦁`, drill:`Old best on ${n}: matched. You're back 🦁`, raw:`Old best on ${n}: smashed. Hell yes, you're back 🦁`});
+
+/* a short science note a day, for the anatomy nerd */
+const LAB_NOTES = [
+  ["Wolff's law", 'Bone remodels to handle the loads you put on it. Steady, gradual loading thickens bone. Sudden pounding cracks it.'],
+  ['Muscle protein synthesis', 'A hard session raises muscle building for about 24 to 48 hours. Spread protein over 3 or 4 meals to use that window.'],
+  ['Progressive overload', 'Muscles adapt to what they already do. Add a rep, a set or a little weight over time, or nothing changes.'],
+  ['Muscle memory', 'Muscle fibers keep extra nuclei after you stop training. That is why coming back is faster than starting.'],
+  ['Sleep', 'Most growth hormone is released in deep sleep. Short nights mean slower recovery and weaker lifts.'],
+  ['Tendons', 'Tendons adapt slower than muscle, over months. That is why your strength can outrun your elbows when you come back.'],
+  ['Davis\'s law', 'Soft tissue remodels along the lines of stress. Shins, knuckles and neck toughen with patient, repeated, light work.'],
+  ['The stretch reflex', 'A muscle stretched fast contracts harder. That is the bounce out of a squat. Control it, do not crash into it.'],
+  ['Bracing', 'A big breath held against tight abs raises pressure inside the trunk and stiffens the spine like a full can.'],
+  ['Femur length', 'Long thighs move the hips back in a squat to keep balance over the foot. More forward lean is mechanics, not a flaw.'],
+  ['Type II fibers', 'Fast-twitch fibers make power and grow the most. Heavy lifting and sprints recruit them. Long easy cardio mostly does not.'],
+  ['The rotator cuff', 'Four small muscles keep the ball of the shoulder in its socket. Face pulls and rear delt work keep them strong.'],
+  ['Hydration', 'Losing 2 percent of body weight in water can drop strength and focus. Drink before you are thirsty.'],
+  ['The neck', 'A stronger neck slows how fast the head can whip after a hit. Fighters train it for a reason.'],
+  ['Creatine', 'Your muscles store creatine phosphate for the first seconds of all-out effort. It is one of the most studied supplements there is.'],
+  ['Mind-muscle connection', 'Thinking about the muscle you work can raise how hard it fires on light sets. Feel it, do not just move it.'],
+  ['DOMS', 'Soreness a day or two after a new lift is normal and fades as you adapt. It is not a sign the workout was good or bad.'],
+  ['Collagen', 'Ligaments and tendons are mostly collagen. Vitamin C and steady loading help them repair.'],
+  ['Heart', 'Regular cardio grows the heart\'s left ventricle so each beat moves more blood. Your resting pulse drops.'],
+  ['Grip', 'Grip strength is linked to overall health in big studies. Hangs, carries and rice buckets all count.'],
+];
+const labNote = () => LAB_NOTES[Math.floor(Date.parse(today() + 'T12:00:00') / 864e5) % LAB_NOTES.length];
 
 /* ---------------- reading a plan you paste in ---------------- */
 const normName = s => String(s).toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -554,7 +649,7 @@ function matchEx(name) {
 }
 function guessGroup(n) {
   n = normName(n);
-  const R = [[/leg curl|hamstring|glute|hip|deadlift|good morning|bridge/, 'hams'], [/calf|calves/, 'calves'], [/squat|lunge|leg|quad|step/, 'quads'], [/curl|tricep|bicep|arm/, 'arms'],
+  const R = [[/neck/, 'neck'], [/tib|shin/, 'tibs'], [/stretch|mobility|yoga|pigeon|splits/, 'mob'], [/leg curl|hamstring|glute|hip|deadlift|good morning|bridge/, 'hams'], [/calf|calves/, 'calves'], [/squat|lunge|leg|quad|step/, 'quads'], [/curl|tricep|bicep|arm/, 'arms'],
     [/wrist|grip|forearm|hang|pinch|carry/, 'grip'], [/row|pull|lat|back|shrug|chin/, 'back'], [/bench|chest|push ?up|fly|dip/, 'chest'], [/shoulder|overhead|raise|press/, 'shoulders'],
     [/plank|ab|core|crunch|sit ?up|twist|hollow|leg raise/, 'core'], [/run|jog|bike|cycle|row erg|swim|walk|rope|cardio|sprint|bag|box|kick|punch/, 'cardio']];
   for (const [re, g] of R) if (re.test(n)) return g;
@@ -744,7 +839,8 @@ function renderToday() {
   const lines = coachLines();
   el.innerHTML = (S.active ? `<button type="button" class="card resume" data-a="resume"><span>🏋️</span><span><b>${esc(S.active.name)} in progress</b><small>${doneSets(S.active)} sets done · started ${clock(S.active.start)}</small></span><i>Resume</i></button>` : '')
     + levelCard() + weekCard() + (S.active ? '' : nextCard())
-    + `<div class="coach"><span class="co-av">🔥</span><div class="co-b">${lines.map(l => `<p>${esc(l)}</p>`).join('')}</div></div>`
+    + `<div class="coach v-${voice()}"><span class="co-av">${themeAv()}</span><div class="co-b">${lines.map(l => `<p>${esc(l)}</p>`).join('')}</div></div>`
+    + (S.settings.labs ? (() => { const n = labNote(); return `<div class="card lab"><span class="lab-k">🔬 Lab notes</span><b>${esc(n[0])}</b><p>${esc(n[1])}</p></div>`; })() : '')
     + `<div class="quick">
       <button type="button" data-a="weigh"><span>⚖️</span><b>Weigh in</b><small>${lw ? nice(lw.w) + ' ' + U() + (lw.d === today() ? ' today' : '') : 'Not yet'}</small></button>
       <button type="button" data-a="photo"><span>📸</span><b>Photo</b><small>${lp ? (lp.d === today() ? 'Today' : daysBetween(lp.d, today()) + ' days ago') : 'Not yet'}</small></button>
@@ -840,7 +936,7 @@ function liveCard(x, i) {
   const info = l ? `Last time: ${l.sets.map(s => esc(setText(e, s, true))).join(', ')}${b ? ` · Best ${esc(setText(e, b, true))}` : ''}` : 'First time logging this one';
   const old = S.old[x.ex] && !S.oldHit[x.ex] ? `<div class="exc-old">🦁 Old best: ${esc(setText(e, S.old[x.ex]))}</div>` : '';
   return `<div class="card exc" data-i="${i}" style="--c:var(--g-${statOf(e.g)})">
-    <div class="exc-h"><button type="button" class="exc-n" data-a="hist">${esc(e.name)}</button><span class="gchip">${statEmoji(statOf(e.g))} ${esc(GROUPS[e.g][0])}</span><button type="button" class="exc-m" data-a="menu" aria-label="More">⋯</button></div>
+    <div class="exc-h"><button type="button" class="exc-n" data-a="hist">${esc(e.name)}</button><span class="gchip">${statEmoji(statOf(e.g))} ${esc(GROUPS[e.g][0])}</span><button type="button" class="exc-f" data-a="form" aria-label="Form guide">🎯</button><button type="button" class="exc-m" data-a="menu" aria-label="More">⋯</button></div>
     <div class="exc-last">${info}</div>${sug ? `<div class="exc-up">⬆ You hit every rep last time. Try ${nice(x.sets[0].tw)} ${U()} today.</div>` : ''}${old}
     <div class="sets"><div class="setrow head"><span>Set</span>${F.map(f => `<span>${esc(f[1]())}</span>`).join('')}<span></span></div>
     ${x.sets.map((s, j) => `<div class="setrow${s.done ? ' done' : ''}${s.pr ? ' pr' : ''}" data-s="${j}"><button type="button" class="sn" data-a="setmenu">${s.pr ? '⚡' : j + 1}</button>
@@ -867,7 +963,7 @@ function tickLive() {
   const r = $('#rest');
   if (a.rest && a.rest.end) {
     const left = (a.rest.end - Date.now()) / 1000;
-    if (left <= 0) { a.rest = null; save(); r.classList.remove('on'); sfx('bell'); buzz([200, 100, 200]); toast('Rest is up. Next set 💪', 2200); return; }
+    if (left <= 0) { a.rest = null; save(); r.classList.remove('on'); sfx('bell'); buzz([200, 100, 200]); toast(restLine(), 2200); return; }
     r.classList.add('on'); $('#restT').textContent = mmss(left); $('#restBar').style.width = (100 * left / a.rest.len) + '%';
   } else r.classList.remove('on');
 }
@@ -910,7 +1006,7 @@ function checkSet(i, j, btn) {
   const old = S.old[x.ex];
   if (old && !S.oldHit[x.ex] && sc >= score(e, old) - 1e-6) {
     S.oldHit[x.ex] = Date.now(); save(); award('oldself');
-    setTimeout(() => { confetti(160); sfx('level'); toast(`You matched your old best on ${e.name}. You're back 🦁`, 5000); }, 500);
+    setTimeout(() => { confetti(160); sfx('level'); toast(oldLine(e.name), 5000); }, 500);
   }
   renderLive();
   if (e.type !== 'c' && (x.sets.some(o => !o.done) || a.items.length > i + 1)) startRest(e.type === 't' ? Math.min(60, S.settings.rest) : S.settings.rest);
@@ -928,6 +1024,7 @@ $('#live').addEventListener('click', e => {
   else if (a === 'setmenu') setMenu(i, +b.closest('.setrow').dataset.s);
   else if (a === 'menu') exMenu(i);
   else if (a === 'hist') exHistory(A.items[i].ex);
+  else if (a === 'form') formSheet(A.items[i].ex);
   else if (a === 'rminus') { A.rest && (A.rest.end -= 15000); save(); tickLive(); sfx('tap'); }
   else if (a === 'rplus') { A.rest && (A.rest.end += 15000, A.rest.len += 15); save(); tickLive(); sfx('tap'); }
   else if (a === 'rskip') { A.rest = null; save(); tickLive(); sfx('tap'); }
@@ -952,6 +1049,7 @@ function setMenu(i, j) {
 function exMenu(i) {
   const A = S.active, x = A.items[i], e = exById(x.ex);
   const sh = openSheet(`<h2>${esc(e.name)}</h2><div class="rows">
+    <button type="button" class="row" data-a="form"><span>🎯 Form guide</span></button>
     <button type="button" class="row" data-a="hist"><span>📈 History and records</span></button>
     <button type="button" class="row" data-a="swap"><span>🔁 Swap for another exercise</span></button>
     ${i > 0 ? `<button type="button" class="row" data-a="up"><span>⬆ Move up</span></button>` : ''}
@@ -962,6 +1060,7 @@ function exMenu(i) {
     const b = e2.target.closest('[data-a]'); if (!b || b.dataset.a === 'close') return;
     const k = b.dataset.a;
     if (k === 'hist') { exHistory(x.ex); return; }
+    if (k === 'form') { formSheet(x.ex); return; }
     if (k === 'swap') { await closeSheet(); exPicker(id => { x.ex = id; x.sets = makeSets(id, {sets:x.sets.length, r:x.sets[0] && x.sets[0].tr}); save(); renderLive(); }); return; }
     if (k === 'up' || k === 'down') { const j = k === 'up' ? i - 1 : i + 1; [A.items[i], A.items[j]] = [A.items[j], A.items[i]]; }
     if (k === 'rest') { closeSheet(); startRest(); return; }
@@ -1011,13 +1110,11 @@ function finishWorkout() {
   liveOpen = false; $('#live').classList.add('hidden'); document.body.classList.remove('in-live'); clearInterval(liveTick);
   renderAll(); summarySheet(w, parts, lv);
 }
-const DONE_LINES = ['That counts. Every single one counts.', 'Showed up and put in the work. That is the whole secret.', "Stronger than the you who didn't go today.",
-  'Another brick in the wall.', 'The comeback is being written one session at a time.', 'Nice work. Go eat something good.'];
 function summarySheet(w, parts, lv) {
   const L = levelOf(S.xp), a = xpFor(L), b = xpFor(L + 1), up = lv.after > lv.before;
   const vol = volume(w);
   const sh = openSheet(`<div class="sum-top"><div class="sum-art">${up ? '🏆' : w.prs.length ? '⚡' : '💪'}</div>
-      <h2>${up ? `Level up! You're level ${L}` : 'Workout done'}</h2><p class="muted">${esc(up ? titleOf(L) + '. ' + pick(DONE_LINES) : pick(DONE_LINES))}</p></div>
+      <h2>${up ? `Level up! You're level ${L}` : 'Workout done'}</h2><p class="muted">${esc(up ? titleOf(L) + '. ' + doneLine() : doneLine())}</p></div>
     <div class="stats"><div class="stat"><b>${hm(w.end - w.start)}</b><small>time</small></div><div class="stat"><b>${doneSets(w)}</b><small>sets</small></div>
       <div class="stat"><b>${vol ? int(vol) : w.items.length}</b><small>${vol ? U() + ' moved' : 'exercises'}</small></div></div>
     ${w.prs.length ? `<div class="card pad prs"><h3>⚡ New records</h3>${w.prs.map(p => `<div class="pr-row"><b>${esc(exById(p.ex).name)}</b><span>${esc(setText(p.ex, p.set))}</span></div>`).join('')}</div>` : ''}
@@ -1268,10 +1365,12 @@ function exHistory(id) {
     ${old ? `<p class="old-line">🦁 Old best: <b>${esc(setText(e, old))}</b>${S.oldHit[id] ? ' · matched ✓' : ''}</p>` : ''}
     ${per.length > 1 ? `<div class="card pad chart"><h3>${esc(lbl)}</h3>${lineChart(per, {fy:v => nice(v)})}</div>` : ''}
     <div class="lbl">Recent</div>${h.length ? `<div class="rows">${h.slice(0, 12).map(x => `<div class="row"><span>${monDay(x.d)}</span><small>${x.sets.map(s => esc(setText(e, s, true)) + (s.pr ? ' ⚡' : '')).join(', ')}</small></div>`).join('')}</div>` : `<p class="muted">You haven't logged this one yet.</p>`}
+    <button type="button" class="btn" data-a="form">🎯 Form guide</button>
     <button type="button" class="btn ghost" data-a="old">${old ? 'Change your old best' : 'Add an old best to chase'}</button>
     ${isMine ? '<button type="button" class="btn ghost" data-a="edit">Edit this exercise</button>' : ''}`);
   sh.onclick = async ev => {
     const b = ev.target.closest('[data-a]'); if (!b) return;
+    if (b.dataset.a === 'form') { formSheet(id); return; }
     if (b.dataset.a === 'old') { await closeSheet(); oldBestSheet(id); }
     if (b.dataset.a === 'edit') { await closeSheet(); customExSheet(id); }
   };
@@ -1556,6 +1655,9 @@ function renderMore() {
       <button type="button" class="set" data-a="focus"><span>🎯</span><b>What you want to build</b><i>${(P.focus || []).length}</i></button>
       <button type="button" class="set" data-a="unit"><span>⚖️</span><b>Units</b><i>${P.unit}</i></button>
       <button type="button" class="set" data-a="rest"><span>⏱</span><b>Rest timer</b><i>${dur(S.settings.rest)}</i></button>
+      <button type="button" class="set" data-a="voice"><span>📣</span><b>Coach voice</b><i>${esc((VOICES.find(v => v[0] === voice()) || VOICES[1])[1])}</i></button>
+      <button type="button" class="set" data-a="looks"><span>🎨</span><b>Look</b><i>${esc(themeName())}</i></button>
+      <button type="button" class="set" data-a="labs"><span>🔬</span><b>Lab notes on Today</b><i>${S.settings.labs ? 'On' : 'Off'}</i></button>
       <button type="button" class="set" data-a="old"><span>🦁</span><b>Old bests to chase</b><i>${Object.keys(S.old).length}</i></button>
       <button type="button" class="set" data-a="mine"><span>⭐</span><b>Your exercises</b><i>${S.custom.length}</i></button></div>
     <div class="setlist">
@@ -1574,6 +1676,9 @@ $('#moreBody').addEventListener('click', e => {
   else if (a === 'focus') focusSheet();
   else if (a === 'unit') unitSheet();
   else if (a === 'rest') restSheet();
+  else if (a === 'voice') voiceSheet();
+  else if (a === 'looks') themeSheet();
+  else if (a === 'labs') { S.settings.labs = !S.settings.labs; save(); renderMore(); renderToday(); sfx('tap'); }
   else if (a === 'old') oldListSheet();
   else if (a === 'mine') mineSheet();
   else if (a === 'backup') backupSheet();
@@ -1804,7 +1909,32 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 }
 
 /* ---------------- look: themes, day and night, simple mode ---------------- */
-const THEMES = [['ember', 'Ember', '#e0703a', '#fbf1e6'], ['steel', 'Steel', '#4d7ea8', '#eaf0f6'], ['jungle', 'Jungle', '#4f9a5a', '#edf5ea'], ['dusk', 'Dusk', '#7a62b8', '#f2eefb']];
+const THEMES = [['ember', 'Ember', '#e0703a', '#fbf1e6', '🔥', 'Warm and simple'], ['steel', 'Steel', '#4d7ea8', '#eaf0f6', '⚙️', 'Cool and clean'],
+  ['jungle', 'Jungle', '#4f9a5a', '#edf5ea', '🌿', 'Green and calm'], ['dusk', 'Dusk', '#7a62b8', '#f2eefb', '🌙', 'Soft purple'],
+  ['anatomy', 'Anatomy', '#a8322a', '#f6eedc', '🫀', 'Old anatomy plate, proportions and bone'], ['xray', 'X-ray', '#1b8fb0', '#eaf3f7', '🦴', 'Spine and ribs glowing on film'],
+  ['dojo', 'Dojo', '#b3261e', '#f8f3e8', '🥋', 'Ink brush, paper and a red seal'], ['iron', 'Iron', '#d6451f', '#e7e8e9', '⛓️', 'Diamond plate and a 45 on the floor'],
+  ['lab', 'Lab', '#14a37f', '#f3f8fb', '🧪', 'Graph paper, molecules and a heartbeat']];
+const themeAv = () => (THEMES.find(t => t[0] === S.settings.theme) || THEMES[0])[4];
+function themeSheet() {
+  const cur = THEMES.some(t => t[0] === S.settings.theme) ? S.settings.theme : 'ember';
+  const sh = openSheet(`<h2>Pick your look</h2><p class="muted">Each one has a day and a night side. Your phone decides which, or set it from the top shelf.</p>
+    <div class="looks">${THEMES.map(t => `<button type="button" class="lk th-${t[0]}${t[0] === cur ? ' on' : ''}" data-th="${t[0]}"><span class="lk-a">${t[4]}</span><span class="lk-dot"></span><span class="lk-n">${esc(t[1])}</span><small>${esc(t[5])}</small></button>`).join('')}</div>`);
+  sh.onclick = e => {
+    const b = e.target.closest('[data-th]'); if (!b) return;
+    changeLook(() => { S.settings.theme = b.dataset.th; });
+    $$('.lk', sh).forEach(x => x.classList.toggle('on', x === b)); sfx('swish');
+  };
+}
+function voiceSheet() {
+  const ex = {warm:'"Good timing for the next one. Keep the rhythm going."', drill:'"You\'re rested. No more excuses. Legs today."', raw:'"Stop faking. Shut up and get it done."'};
+  const sh = openSheet(`<h2>📣 Coach voice</h2><p class="muted">How the coach talks to you on Today and when you finish a workout.</p>
+    <div class="voices">${VOICES.map(v => `<button type="button" class="voice${voice() === v[0] ? ' on' : ''}" data-v="${v[0]}"><b>${esc(v[1])}</b><small>${esc(v[2])}</small><i>${esc(ex[v[0]])}</i></button>`).join('')}</div>`);
+  sh.onclick = e => {
+    const b = e.target.closest('[data-v]'); if (!b) return;
+    S.settings.voice = b.dataset.v; save(); sfx('tap');
+    $$('.voice', sh).forEach(x => x.classList.toggle('on', x === b)); renderAll();
+  };
+}
 const darkMQ = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
 const themeName = () => (THEMES.find(t => t[0] === S.settings.theme) || THEMES[0])[1];
 function isNight(st = S.settings) { return st.mode === 'night' || (st.mode !== 'day' && !!(darkMQ && darkMQ.matches)); }
@@ -1864,7 +1994,7 @@ function closeShelf() {
     const k = b.dataset.l, st = S.settings;
     if (k === 'close') { closeShelf(); return; }
     if (k === 'mode') { if (held) { held = false; return; } const n = !isNight(); changeLook(() => { st.mode = n ? 'night' : 'day'; }); sfx(n ? 'swish' : 'pop'); }
-    else if (k === 'theme') { const i = THEMES.findIndex(t => t[0] === st.theme); changeLook(() => { st.theme = THEMES[(i + 1) % THEMES.length][0]; }); sfx('swish'); toast(themeName(), 1400); }
+    else if (k === 'theme') { closeShelf(); themeSheet(); return; }
     else if (k === 'simple') { changeLook(() => { st.simple = !st.simple; }); sfx('pop'); }
     else if (k === 'sound') { st.sound = !st.sound; save(); renderShelf(); if (st.sound) sfx('done'); }
     if (!calm()) cls($(`[data-l="${k}"] .lk-i`, p), 'spin', 500);
@@ -1880,7 +2010,7 @@ let hiddenAt = 0;
   document.body.dataset.view = view;
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
   const last = localStorage.getItem('forge-version');
-  if (last && last !== VERSION) setTimeout(() => toast(`Updated to ${VERSION} ✨`), 900);
+  if (last && last !== VERSION) setTimeout(() => (/^1\.0\./.test(last) ? toast('Forge 1.1: form guides on every exercise, five new looks and a tougher coach. Tap 🎨 Look to pick one.', 6500, {label:'Pick a look', fn:themeSheet}) : toast(`Updated to ${VERSION} ✨`)), 900);
   try { localStorage.setItem('forge-version', VERSION); } catch (e) {}
   if (S.settings.lock) showLock();
   if (!S.setup) showSetup(); else evaluate();
@@ -1896,8 +2026,811 @@ let hiddenAt = 0;
   setInterval(() => { if (document.visibilityState === 'visible' && !sheetOpen && !liveOpen) renderHeader(); }, 120000);
 })();
 
+
+/* ---------------- the form figure: a side-view lifter drawn from joints ---------------- */
+/* Angles are degrees with 0 = facing right and 90 = straight up. The figure is built long in the legs and arms on purpose. */
+const LEN = {t:54, neck:6, head:9.5, th:50, sh:44, ua:31, fa:28};
+const FLOOR = 184;
+const rad = d => d * Math.PI / 180;
+const vec = (a, l) => [Math.cos(rad(a)) * l, -Math.sin(rad(a)) * l];
+const add = (p, q) => [p[0] + q[0], p[1] + q[1]];
+const sub2 = (p, q) => [p[0] - q[0], p[1] - q[1]];
+const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+const angOf = (p, q) => Math.atan2(-(q[1] - p[1]), q[0] - p[0]) * 180 / Math.PI;
+/* two-bone reach: root to target, bending toward f (forward), b (back), u (up) or d (down) */
+function ik(root, tgt, l1, l2, bend) {
+  let d = dist(root, tgt); const maxd = (l1 + l2) * .999, mind = Math.abs(l1 - l2) + .01;
+  const base = Math.atan2(tgt[1] - root[1], tgt[0] - root[0]);
+  d = clamp(d, mind, maxd);
+  const a = Math.acos(clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1));
+  const c1 = [root[0] + Math.cos(base + a) * l1, root[1] + Math.sin(base + a) * l1], c2 = [root[0] + Math.cos(base - a) * l1, root[1] + Math.sin(base - a) * l1];
+  const score = p => bend === 'b' ? -p[0] : bend === 'u' ? -p[1] : bend === 'd' ? p[1] : p[0];
+  const mid = score(c1) >= score(c2) ? c1 : c2;
+  const end = add(mid, vec(angOf(mid, tgt), l2));
+  return [mid, end];
+}
+/* a pose to joints */
+function joints(P) {
+  const J = {}, hip = P.hip || [100, 86];
+  J.hip = hip;
+  const t = P.t ?? 90;
+  const tc = P.tc || 0;
+  J.sho = add(hip, vec(t, LEN.t));
+  const hd = P.hd ?? t;
+  J.neck = add(J.sho, vec(hd, LEN.neck));
+  J.head = add(J.sho, vec(hd, LEN.neck + LEN.head));
+  J.hd = hd; J.t = t; J.tc = tc;
+  const kneeAnk = (ftT, kd, th, sh) => {
+    if (ftT) return ik(hip, ftT, LEN.th, LEN.sh, kd || 'f');
+    const k = add(hip, vec(th ?? -90, LEN.th)); return [k, add(k, vec(sh ?? (th ?? -90), LEN.sh))];
+  };
+  [J.knee, J.ank] = kneeAnk(P.th != null ? null : P.ft, P.kd, P.th, P.sh);
+  if (P.th2 != null) [J.knee2, J.ank2] = kneeAnk(null, null, P.th2, P.sh2);
+  else if (P.ft2) [J.knee2, J.ank2] = kneeAnk(P.ft2, P.kd2 || P.kd);
+  else if (false) [J.knee2, J.ank2] = kneeAnk(null, null, P.th2, P.sh2);
+  else { J.knee2 = J.knee; J.ank2 = J.ank; }
+  J.toe = P.toe ?? 0; J.toe2 = P.toe2 ?? J.toe;
+  const target = h => !h ? null : Array.isArray(h) ? h : h.s ? add(J.sho, h.s) : h.h ? add(hip, h.h) : null;
+  const arm = (sfx, hnK, edK, uaK, faK) => {
+    const tg = target(P[hnK]);
+    let e, w;
+    if (tg) [e, w] = ik(J.sho, tg, LEN.ua, LEN.fa, P[edK] || 'b');
+    else { e = add(J.sho, vec(P[uaK] ?? -90, LEN.ua)); w = add(e, vec(P[faK] ?? (P[uaK] ?? -90), LEN.fa)); }
+    J['elb' + sfx] = e; J['hand' + sfx] = w;
+  };
+  arm('', 'hn', 'ed', 'ua', 'fa');
+  if (P.hn2 || P.ua2 != null) arm('2', 'hn2', 'ed2', 'ua2', 'fa2'); else { J.elb2 = J.elb; J.hand2 = J.hand; }
+  J.tilt = P.tilt || 0;
+  return J;
+}
+/* blend two poses: numbers, number arrays and {s:[]}/{h:[]} targets */
+function mixVal(a, b, k) {
+  if (a == null) return b; if (b == null) return a;
+  if (typeof a === 'number' && typeof b === 'number') return a + (b - a) * k;
+  if (Array.isArray(a) && Array.isArray(b)) return a.map((v, i) => mixVal(v, b[i], k));
+  if (isObj(a) && isObj(b)) { const o = {}; new Set([...Object.keys(a), ...Object.keys(b)]).forEach(x => { o[x] = mixVal(a[x], b[x], k); }); return o; }
+  return k < .5 ? a : b;
+}
+const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+
+/* drawing */
+const f1 = n => Math.round(n * 10) / 10;
+const pt = p => `${f1(p[0])},${f1(p[1])}`;
+function limb(p, q, w1, w2, w3, cls, bulge = 0) {
+  const d = sub2(q, p), L = Math.hypot(d[0], d[1]) || 1, n = [-d[1] / L, d[0] / L];
+  const m = add(add(p, [d[0] / 2, d[1] / 2]), [n[0] * bulge, n[1] * bulge]);
+  const a1 = add(p, [n[0] * w1 / 2, n[1] * w1 / 2]), a2 = add(m, [n[0] * w2 / 2, n[1] * w2 / 2]), a3 = add(q, [n[0] * w3 / 2, n[1] * w3 / 2]);
+  const b1 = add(p, [-n[0] * w1 / 2, -n[1] * w1 / 2]), b2 = add(m, [-n[0] * w2 / 2, -n[1] * w2 / 2]), b3 = add(q, [-n[0] * w3 / 2, -n[1] * w3 / 2]);
+  const ca = [2 * a2[0] - (a1[0] + a3[0]) / 2, 2 * a2[1] - (a1[1] + a3[1]) / 2], cb = [2 * b2[0] - (b1[0] + b3[0]) / 2, 2 * b2[1] - (b1[1] + b3[1]) / 2];
+  return `<path class="${cls}" d="M${pt(a1)}Q${pt(ca)} ${pt(a3)}L${pt(b3)}Q${pt(cb)} ${pt(b1)}Z"/>`;
+}
+const bone = (p, q, bulge = 0) => {
+  if (!bulge) return `<line class="fb" x1="${f1(p[0])}" y1="${f1(p[1])}" x2="${f1(q[0])}" y2="${f1(q[1])}"/>`;
+  const d = sub2(q, p), L = Math.hypot(d[0], d[1]) || 1, n = [-d[1] / L, d[0] / L], m = add(add(p, [d[0] / 2, d[1] / 2]), [n[0] * bulge * 2, n[1] * bulge * 2]);
+  return `<path class="fb" d="M${pt(p)}Q${pt(m)} ${pt(q)}"/>`;
+};
+function foot(a, ang, cls) {
+  const r = v => { const c = Math.cos(rad(ang)), s = Math.sin(rad(ang)); return [a[0] + v[0] * c + v[1] * s, a[1] - v[0] * s + v[1] * c]; };
+  const pts = [r([-5, -1]), r([-5, 5]), r([15, 5]), r([14, 1]), r([3, -2])];
+  return `<path class="${cls}" d="M${pts.map(pt).join('L')}Z"/>`;
+}
+/* which body parts light up for which muscles */
+const SEG_OF = {quads:'th', hams:'th', glutes:'hip', adductors:'th', calves:'sh', tibs:'sh', chest:'to', abs:'to', obliques:'to', lats:'to', upperback:'to', traps:'nk', lowback:'to', hipflex:'hip',
+  delts:'so', reardelts:'so', biceps:'ua', triceps:'ua', forearms:'fa', neck:'nk'};
+function segHeat(m, m2) {
+  const h = {};
+  (m2 || []).forEach(x => { const s = SEG_OF[x]; if (s) h[s] = h[s] === 'p' ? 'p' : 's'; });
+  (m || []).forEach(x => { const s = SEG_OF[x]; if (s) h[s] = 'p'; });
+  return h;
+}
+function drawEq(eq, J, P) {
+  if (!eq) return '';
+  const out = [];
+  const plate = (c, r = 17) => `<circle class="eq-pl" cx="${f1(c[0])}" cy="${f1(c[1])}" r="${r}"/><circle class="eq-hub" cx="${f1(c[0])}" cy="${f1(c[1])}" r="${r * .22}"/>`;
+  const db = (c, r = 6.5) => `<rect class="eq" x="${f1(c[0] - r)}" y="${f1(c[1] - r)}" width="${r * 2}" height="${r * 2}" rx="${r * .5}"/>`;
+  String(eq).split(' ').forEach(k => {
+    const h = J.hand, h2 = J.hand2;
+    if (k === 'bb') out.push(plate(h));
+    else if (k === 'bbs') out.push(plate(h, 12));
+    else if (k === 'bbBack') out.push(plate(add(J.sho, add(vec(J.t + 180, 2), vec(J.t + 90, 6))), 17));
+    else if (k === 'bbFront') out.push(plate(add(J.sho, add(vec(J.t - 90, 7), vec(J.t, 3))), 17));
+    else if (k === 'db') { out.push(db(h2)); out.push(db(h)); }
+    else if (k === 'db1') out.push(db(h));
+    else if (k === 'kb') out.push(`<circle class="eq" cx="${f1(h[0])}" cy="${f1(h[1] + 8)}" r="8"/><path class="eq-line" d="M${f1(h[0] - 4)},${f1(h[1] + 2)}Q${f1(h[0])},${f1(h[1] - 5)} ${f1(h[0] + 4)},${f1(h[1] + 2)}"/>`);
+    else if (k === 'kbChest') out.push(`<circle class="eq" cx="${f1(h[0] + 3)}" cy="${f1(h[1] + 4)}" r="8"/>`);
+    else if (k === 'plateHold') out.push(`<circle class="eq-pl" cx="${f1(h[0])}" cy="${f1(h[1])}" r="12"/>`);
+    else if (k === 'hammer') { const e = add(h, vec(angOf(J.elb, h), 34)); out.push(`<line class="eq-line thick" x1="${f1(h[0])}" y1="${f1(h[1])}" x2="${f1(e[0])}" y2="${f1(e[1])}"/><rect class="eq" x="${f1(e[0] - 7)}" y="${f1(e[1] - 5)}" width="14" height="10" rx="2"/>`); }
+    else if (k === 'stick') { const a = angOf(J.elb, h) + 90; const e1 = add(h, vec(a, 14)), e2 = add(h, vec(a, -14)); out.push(`<line class="eq-line thick" x1="${f1(e1[0])}" y1="${f1(e1[1])}" x2="${f1(e2[0])}" y2="${f1(e2[1])}"/>`); }
+    else if (k === 'harness') out.push(`<line class="eq-line" x1="${f1(J.head[0])}" y1="${f1(J.head[1])}" x2="${f1(J.head[0])}" y2="${f1(J.head[1] + 30)}"/><circle class="eq-pl" cx="${f1(J.head[0])}" cy="${f1(J.head[1] + 38)}" r="9"/>`);
+    else if (k === 'rope' && P.ropeTo) out.push(`<path class="eq-line" d="M${pt(h)}Q${f1((h[0] + P.ropeTo[0]) / 2)},${f1(Math.max(h[1], P.ropeTo[1]) + 10)} ${pt(P.ropeTo)}"/>`);
+    else if (k === 'cable' && P.cableTo) out.push(`<line class="eq-line" x1="${f1(h[0])}" y1="${f1(h[1])}" x2="${P.cableTo[0]}" y2="${P.cableTo[1]}"/><circle class="eq" cx="${P.cableTo[0]}" cy="${P.cableTo[1]}" r="3.5"/>`);
+    else if (k === 'band' && P.cableTo) out.push(`<line class="eq-band" x1="${f1(h[0])}" y1="${f1(h[1])}" x2="${P.cableTo[0]}" y2="${P.cableTo[1]}"/>`);
+    else if (k === 'roller') out.push(`<line class="eq-line thick" x1="${f1(h[0] - 14)}" y1="${f1(h[1])}" x2="${f1(h[0] + 14)}" y2="${f1(h[1])}"/><line class="eq-line" x1="${f1(h[0])}" y1="${f1(h[1])}" x2="${f1(h[0])}" y2="${f1(Math.min(FLOOR - 12, h[1] + (P.cord || 40)))}"/><circle class="eq-pl" cx="${f1(h[0])}" cy="${f1(Math.min(FLOOR - 12, h[1] + (P.cord || 40)) + 6)}" r="7"/>`);
+    else if (k === 'shinpin') out.push(`<rect class="eq" x="${f1(h[0] - 4)}" y="${f1(h[1] - 4)}" width="8" height="8" rx="4"/>`);
+  });
+  return out.join('');
+}
+function drawProps(props) {
+  return (props || []).map(p => {
+    const [k, ...a] = p;
+    if (k === 'bench') return `<rect class="pr-b" x="${a[0]}" y="${a[1]}" width="${a[2]}" height="7" rx="3"/>${a[3] !== 0 ? `<line class="pr-l" x1="${a[0] + 8}" y1="${a[1] + 7}" x2="${a[0] + 8}" y2="${FLOOR}"/><line class="pr-l" x1="${a[0] + a[2] - 8}" y1="${a[1] + 7}" x2="${a[0] + a[2] - 8}" y2="${FLOOR}"/>` : ''}`;
+    if (k === 'incl') return `<line class="pr-pad" x1="${a[0]}" y1="${a[1]}" x2="${a[2]}" y2="${a[3]}"/><line class="pr-l" x1="${(a[0] + a[2]) / 2}" y1="${(a[1] + a[3]) / 2}" x2="${(a[0] + a[2]) / 2}" y2="${FLOOR}"/>`;
+    if (k === 'bar') return `<line class="pr-bar" x1="${a[0]}" y1="${a[2]}" x2="${a[1]}" y2="${a[2]}"/><line class="pr-l" x1="${a[0] + 4}" y1="${a[2]}" x2="${a[0] + 4}" y2="${FLOOR}"/>`;
+    if (k === 'box') return `<rect class="pr-b" x="${a[0]}" y="${a[1]}" width="${a[2]}" height="${FLOOR - a[1]}" rx="3"/>`;
+    if (k === 'wall') return `<line class="pr-wall" x1="${a[0]}" y1="${a[1] ?? 20}" x2="${a[0]}" y2="${FLOOR}"/>`;
+    if (k === 'bag') return `<line class="pr-l" x1="${a[0] + 11}" y1="${a[1] - 20}" x2="${a[0] + 11}" y2="${a[1]}"/><rect class="pr-bag" x="${a[0]}" y="${a[1]}" width="22" height="${a[2]}" rx="9"/>`;
+    if (k === 'step') return `<rect class="pr-b" x="${a[0]}" y="${FLOOR - a[1]}" width="${a[2]}" height="${a[1]}" rx="2"/>`;
+    if (k === 'roll') return `<circle class="pr-b" cx="${a[0]}" cy="${a[1]}" r="${a[2] || 7}"/>`;
+    if (k === 'bucket') return `<path class="pr-b" d="M${a[0]},${a[1]}L${a[0] + 34},${a[1]}L${a[0] + 30},${FLOOR}L${a[0] + 4},${FLOOR}Z"/>`;
+    if (k === 'sled') return `<path class="pr-b" d="M${a[0]},${FLOOR - 4}L${a[0] + 40},${FLOOR - 4}L${a[0] + 40},${FLOOR - 22}L${a[0] + 30},${FLOOR - 22}L${a[0] + 30},${FLOOR - 56}L${a[0] + 26},${FLOOR - 56}L${a[0] + 26},${FLOOR - 22}L${a[0]},${FLOOR - 22}Z"/>`;
+    return '';
+  }).join('');
+}
+/* the whole figure for one moment */
+function figureBody(J, heat, cls = '') {
+  const c = s => heat[s] === 'p' ? 'fm hot' : heat[s] === 's' ? 'fm warm' : 'fm';
+  const o = [];
+  o.push(`<g class="far${cls}">`);
+  o.push(limb(J.hip, J.knee2, 14, 13, 9, 'fm far') + limb(J.knee2, J.ank2, 9, 10, 6, 'fm far') + foot(J.ank2, J.toe2, 'fm far'));
+  o.push(limb(J.sho, J.elb2, 9, 9, 7, 'fm far') + limb(J.elb2, J.hand2, 7, 7, 5, 'fm far') + `<circle class="fm far" cx="${f1(J.hand2[0])}" cy="${f1(J.hand2[1])}" r="3.6"/>`);
+  o.push('</g>');
+  o.push(`<g class="near${cls}">`);
+  o.push(limb(J.hip, J.sho, 17, 21, 18, c('to'), J.tc || 0));
+  o.push(limb(J.sho, J.neck, 7, 7, 7, c('nk')));
+  o.push(`<circle class="fm hd" cx="${f1(J.head[0])}" cy="${f1(J.head[1])}" r="${LEN.head}"/>`);
+  o.push(`<circle class="${c('hip')}" cx="${f1(J.hip[0])}" cy="${f1(J.hip[1])}" r="9"/>`);
+  o.push(limb(J.hip, J.knee, 14, 14, 9, c('th')) + limb(J.knee, J.ank, 9, 10, 6, c('sh')) + foot(J.ank, J.toe, 'fm'));
+  o.push(`<circle class="${c('so')}" cx="${f1(J.sho[0])}" cy="${f1(J.sho[1])}" r="6.5"/>`);
+  o.push(limb(J.sho, J.elb, 9, 10, 7, c('ua')) + limb(J.elb, J.hand, 7, 7, 5, c('fa')) + `<circle class="fm" cx="${f1(J.hand[0])}" cy="${f1(J.hand[1])}" r="3.6"/>`);
+  /* the skeleton shows through, like an anatomy plate */
+  o.push(`<g class="bones">${bone(J.hip, J.sho, J.tc || 0)}${bone(J.hip, J.knee)}${bone(J.knee, J.ank)}${bone(J.sho, J.elb)}${bone(J.elb, J.hand)}
+    <circle class="fj" cx="${f1(J.hip[0])}" cy="${f1(J.hip[1])}" r="1.8"/><circle class="fj" cx="${f1(J.knee[0])}" cy="${f1(J.knee[1])}" r="1.6"/><circle class="fj" cx="${f1(J.sho[0])}" cy="${f1(J.sho[1])}" r="1.6"/><circle class="fj" cx="${f1(J.elb[0])}" cy="${f1(J.elb[1])}" r="1.4"/></g>`);
+  o.push('</g>');
+  return o.join('');
+}
+
+/* ---------------- motion patterns ---------------- */
+const ST = {hip:[100, 86], t:90, ft:[102, 178], ua:-92, fa:-90};
+const fr = (o, base = ST) => Object.assign({}, base, o);
+/* lying on a bench, head to the left */
+const LIE = {hip:[122, 128], t:178, hd:182, ft:[162, 178], kd:'u', toe:0};
+const PLANK = {hip:[96, 140], t:20, th:200, sh:200, toe:-70, hn:[146, 180], ed:'b'};
+const HANG = {hip:[104, 150], t:90, th:-93, sh:-98, toe:-55, hn:[108, 34], ed:'b'};
+const SEAT = {hip:[100, 150], t:90, ft:[150, 178], kd:'u'};
+const PATTERNS = {
+  squat:{a:fr({hip:[98, 88], t:88, hn:{s:[-2, -2]}, ed:'d'}), b:fr({hip:[72, 140], t:50, hn:{s:[-2, -2]}, ed:'d'}), eq:'bbBack', guide:{vline:107, label:'Bar over midfoot'},
+    notes:[{f:'a', j:'head', dx:28, dy:-8, t:'Big breath, brace'}, {f:'b', j:'knee', dx:24, dy:-26, t:'Knees out over toes'}, {f:'b', j:'hip', dx:-30, dy:22, t:'Hip crease below knee'}],
+    bad:{f:'b', o:{t:24, hd:10, tc:-8}, t:'Chest caving forward and back rounding'}},
+  fsquat:{a:fr({hip:[98, 88], t:89, hn:{s:[9, -3]}, ed:'u'}), b:fr({hip:[74, 142], t:66, hn:{s:[9, -3]}, ed:'u'}), eq:'bbFront', guide:{vline:106, label:'Bar over midfoot'},
+    notes:[{f:'b', j:'elb', dx:26, dy:-16, t:'Elbows high'}, {f:'b', j:'hip', dx:-28, dy:22, t:'Sit straight down'}]},
+  goblet:{a:fr({hip:[98, 88], t:89, hn:{s:[12, 14]}, ed:'d'}), b:fr({hip:[76, 142], t:68, hn:{s:[12, 14]}, ed:'d'}), eq:'kbChest',
+    notes:[{f:'b', j:'elb', dx:26, dy:6, t:'Elbows inside knees'}, {f:'b', j:'hip', dx:-28, dy:22, t:'Chest tall'}]},
+  bwsquat:{a:fr({hip:[98, 88], t:89, hn:{s:[44, 18]}}), b:fr({hip:[72, 140], t:55, hn:{s:[40, 6]}}), notes:[{f:'b', j:'hand', dx:8, dy:-20, t:'Arms out for balance'}]},
+  boxsquat:{a:fr({hip:[98, 88], t:88, hn:{s:[-2, -2]}, ed:'d'}), b:fr({hip:[66, 136], t:48, hn:{s:[-2, -2]}, ed:'d'}), eq:'bbBack', props:[['box', 46, 146, 34]],
+    notes:[{f:'b', j:'hip', dx:-30, dy:-24, t:'Sit back to the box, stay tight'}]},
+  wallsit:{a:fr({hip:[62, 128], t:90, ft:[112, 178], hn:{h:[30, 2]}}), b:fr({hip:[62, 130], t:90, ft:[112, 178], hn:{h:[30, 2]}}), props:[['wall', 50, 30]], still:1,
+    notes:[{f:'b', j:'knee', dx:16, dy:-30, t:'Thighs flat, knees over ankles'}]},
+  horse:{a:fr({hip:[98, 132], t:90, ft:[110, 178], hn:{h:[8, -6]}, ed:'b'}), b:fr({hip:[98, 134], t:90, ft:[110, 178], hn:{h:[8, -6]}, ed:'b'}), still:1,
+    notes:[{f:'b', j:'head', dx:24, dy:4, t:'Back straight, sink low'}]},
+  deepsquat:{a:fr({hip:[86, 154], t:70, hn:{s:[32, 26]}}), b:fr({hip:[86, 156], t:68, hn:{s:[32, 26]}}), still:1, notes:[{f:'b', j:'hip', dx:-26, dy:-10, t:'Heels down, relax into it'}]},
+  sissy:{a:fr({hip:[100, 88], t:92}), b:fr({hip:[100, 128], t:120, ft:[100, 174], toe:32, kd:'f'}), notes:[{f:'b', j:'knee', dx:22, dy:-6, t:'Knees travel far forward'}]},
+  lunge:{a:fr({hip:[94, 88], t:90, ft:[126, 178], ft2:[62, 176], toe2:30, kd2:'f'}), b:fr({hip:[94, 132], t:86, ft:[126, 178], ft2:[52, 176], toe2:40, kd2:'f'}),
+    notes:[{f:'b', j:'knee', dx:22, dy:-24, t:'Front knee over midfoot'}, {f:'b', j:'knee2', dx:-34, dy:12, t:'Back knee down soft'}]},
+  bss:{a:fr({hip:[100, 92], t:88, ft:[132, 178], ft2:[48, 144], toe2:-20, kd2:'f'}), b:fr({hip:[96, 132], t:78, ft:[132, 178], ft2:[48, 144], toe2:-20, kd2:'f'}), eq:'db', props:[['bench', 20, 146, 50]],
+    notes:[{f:'b', j:'hip', dx:-26, dy:-30, t:'Lean a little forward for glutes'}]},
+  stepup:{a:fr({hip:[104, 74], t:88, ft:[128, 142], ft2:[96, 176], kd2:'f', toe2:20}), b:fr({hip:[126, 50], t:90, ft:[130, 142], ft2:[118, 136], kd2:'f', toe2:-10}), eq:'db', props:[['box', 112, 146, 50]],
+    notes:[{f:'a', j:'knee', dx:22, dy:-20, t:'Drive through the top heel'}]},
+  hinge:{a:fr({hip:[62, 126], t:26, hd:16, hn:[108, 167], ed:'b'}), b:fr({hip:[100, 86], t:92, hn:[103, 140], ed:'b'}), eq:'bb', guide:{vline:107, label:'Bar stays on your legs'},
+    notes:[{f:'a', j:'sho', dx:-10, dy:-28, t:'Flat back, chest proud'}, {f:'a', j:'hip', dx:-30, dy:-20, t:'Hips higher than knees'}, {f:'b', j:'hip', dx:-34, dy:4, t:'Squeeze glutes, stand tall'}],
+    bad:{f:'a', o:{tc:-9, hd:0}, t:'Rounded back'}},
+  trapdl:{a:fr({hip:[70, 130], t:36, hd:26, hn:[104, 166], ed:'b'}), b:fr({hip:[100, 86], t:91, hn:[101, 142], ed:'b'}), eq:'bb', notes:[{f:'a', j:'hip', dx:-30, dy:-24, t:'Sit a bit lower than a deadlift'}]},
+  rack:{a:fr({hip:[70, 106], t:40, hn:[106, 138], ed:'b'}), b:fr({hip:[100, 86], t:91, hn:[103, 140], ed:'b'}), eq:'bb', props:[['box', 112, 152, 14]], notes:[{f:'a', j:'sho', dx:-8, dy:-26, t:'Pull from just below the knee'}]},
+  rdl:{a:fr({hip:[100, 86], t:91, hn:[104, 140], ed:'b'}), b:fr({hip:[56, 98], t:24, hd:12, hn:[110, 140], ed:'b'}), eq:'bb', guide:{vline:108, label:'Bar slides down your thighs'},
+    notes:[{f:'b', j:'hip', dx:-26, dy:-24, t:'Push hips back'}, {f:'b', j:'knee', dx:20, dy:20, t:'Soft knees, not a squat'}, {f:'b', j:'sho', dx:4, dy:-28, t:'Long flat back'}],
+    bad:{f:'b', o:{tc:-9, hd:-10}, t:'Rounded back'}},
+  gm:{a:fr({hip:[100, 86], t:91, hn:{s:[-2, -2]}, ed:'d'}), b:fr({hip:[60, 96], t:22, hn:{s:[-2, -2]}, ed:'d'}), eq:'bbBack', notes:[{f:'b', j:'hip', dx:-26, dy:-24, t:'Hips back, back flat'}]},
+  slrdl:{a:fr({hip:[100, 86], t:91, hn:[103, 142], th2:-92, sh2:-92}), b:fr({hip:[86, 96], t:8, hn:[136, 150], th2:178, sh2:180, toe2:-90}), eq:'db1', notes:[{f:'b', j:'knee2', dx:-10, dy:-26, t:'Back leg and chest move as one'}]},
+  swing:{a:fr({hip:[64, 118], t:28, hd:18, hn:[84, 148], ed:'b'}), b:fr({hip:[100, 86], t:94, hn:{s:[54, 2]}, ed:'d'}), eq:'kb', notes:[{f:'a', j:'hip', dx:-26, dy:-22, t:'Hike it back between your legs'}, {f:'b', j:'hand', dx:-8, dy:-26, t:'Snap the hips, arms just guide'}]},
+  thrust:{a:fr({hip:[110, 168], t:170, hd:150, ft:[152, 178], kd:'u', hn:{h:[2, -4]}, ed:'u'}), b:fr({hip:[112, 128], t:182, hd:140, ft:[152, 178], kd:'u', hn:{h:[2, -4]}, ed:'u'}), eq:'bb', props:[['bench', 32, 134, 40]],
+    notes:[{f:'b', j:'hip', dx:6, dy:-32, t:'Shins vertical at the top'}, {f:'b', j:'head', dx:-14, dy:-26, t:'Chin tucked'}]},
+  bridge:{a:fr({hip:[110, 172], t:172, hd:180, ft:[150, 178], kd:'u', ua:180, fa:180}), b:fr({hip:[112, 150], t:200, hd:200, ft:[150, 178], kd:'u', ua:180, fa:180}), notes:[{f:'b', j:'hip', dx:4, dy:-26, t:'Squeeze glutes at the top'}]},
+  legcurl:{a:fr({hip:[90, 150], t:180, hd:190, th:0, sh:0, toe:-90, hn:{s:[-6, 14]}}), b:fr({hip:[90, 150], t:180, hd:190, th:0, sh:100, toe:-170, hn:{s:[-6, 14]}}), props:[['bench', 30, 157, 120]],
+    notes:[{f:'b', j:'ank', dx:16, dy:-6, t:'Hips stay down on the pad'}]},
+  nordic:{a:fr({hip:[110, 132], t:92, th:-90, sh:180, toe:-90, hn:{s:[10, 22]}, ed:'d'}), b:fr({hip:[153, 157], t:30, th:210, sh:180, toe:-90, hn:{s:[22, 18]}, ed:'d'}), props:[['bench', 40, 176, 110, 0]],
+    notes:[{f:'b', j:'hip', dx:-16, dy:-30, t:'Lower as slow as you can, hips straight'}]},
+  revnordic:{a:fr({hip:[110, 132], t:92, th:-90, sh:180, toe:-90, hn:{h:[2, 4]}}), b:fr({hip:[93, 135], t:110, th:-70, sh:180, toe:-90, hn:{h:[-2, 4]}}), notes:[{f:'b', j:'sho', dx:-30, dy:-6, t:'Lean back as one straight line'}]},
+  calf:{a:fr({hip:[100, 86], t:90, ft:[102, 178], toe:0, hn:{s:[2, 4]}, ed:'d'}), b:fr({hip:[100, 76], t:90, ft:[102, 166], toe:38, hn:{s:[2, 4]}, ed:'d'}), eq:'bbBack', props:[['step', 92, 6, 40]],
+    notes:[{f:'b', j:'ank', dx:22, dy:-18, t:'All the way up, pause'}]},
+  scalf:{a:fr(SEAT, {}), b:fr(Object.assign({}, SEAT, {ft:[150, 170], toe:30}), {}), props:[['box', 76, 158, 46]], notes:[{f:'b', j:'ank', dx:18, dy:-22, t:'Slow up, slow down'}]},
+  tib:{a:fr({hip:[72, 86], t:96, ft:[100, 178], toe:0}), b:fr({hip:[72, 86], t:96, ft:[100, 178], toe:32}), props:[['wall', 62, 20]], notes:[{f:'b', j:'ank', dx:22, dy:-20, t:'Pull toes to shins'}]},
+  bench:{a:fr({hn:[82, 66], ed:'d', hn2:[82, 66]}, LIE), b:fr({hn:[90, 112], ed:'d', hn2:[90, 112]}, LIE), eq:'bb', props:[['bench', 36, 136, 98]], guide:{path:'hand', label:'Bar path'},
+    notes:[{f:'b', j:'elb', dx:-26, dy:20, t:'Elbows tucked, about 45 degrees'}, {f:'b', j:'hand', dx:10, dy:-28, t:'Touch low chest'}, {f:'a', j:'ank', dx:-16, dy:-36, t:'Feet planted, leg drive'}],
+    bad:{f:'b', o:{hn:[74, 108], hn2:[74, 108], hip:[122, 118], t:172}, t:'Bar to the neck and hips up off the bench'}},
+  incline:{a:fr({hip:[124, 128], t:142, hd:150, ft:[162, 178], kd:'u', hn:{s:[20, -52]}, ed:'d'}), b:fr({hip:[124, 128], t:142, hd:150, ft:[162, 178], kd:'u', hn:{s:[22, 4]}, ed:'d'}), eq:'bb', props:[['incl', 74, 92, 126, 134]],
+    notes:[{f:'b', j:'hand', dx:18, dy:-16, t:'Touch the upper chest'}]},
+  floorpress:{a:fr({hip:[124, 170], t:180, hd:180, ft:[160, 178], kd:'u', hn:[82, 112], ed:'d'}), b:fr({hip:[124, 170], t:180, hd:180, ft:[160, 178], kd:'u', hn:[88, 154], ed:'d'}), eq:'bb', notes:[{f:'b', j:'elb', dx:-20, dy:-30, t:'Pause when elbows touch the floor'}]},
+  fly:{a:fr({hn:[82, 68], ed:'d', hn2:[82, 68]}, LIE), b:fr({hn:[66, 120], ed:'u', hn2:[66, 120]}, LIE), eq:'db', props:[['bench', 36, 136, 98]], notes:[{f:'b', j:'elb', dx:-14, dy:-26, t:'Soft elbows, wide arc'}]},
+  skull:{a:fr({ua:100, fa:90}, LIE), b:fr({ua:104, fa:178}, LIE), eq:'bbs', props:[['bench', 36, 136, 98]], notes:[{f:'b', j:'elb', dx:12, dy:-24, t:'Elbows stay pointed up'}]},
+  pushup:{a:fr({}, PLANK), b:fr({hip:[101, 162], t:6, th:186, sh:186, hn:[146, 180], ed:'b'}, PLANK), notes:[{f:'a', j:'hip', dx:-10, dy:-30, t:'One straight line, head to heels'}, {f:'b', j:'elb', dx:-14, dy:-22, t:'Elbows back, not flared'}],
+    bad:{f:'a', o:{hip:[96, 156], t:34, th:186, sh:188}, t:'Hips sagging'}},
+  plank:{a:fr({hip:[98, 158], t:8, th:188, sh:188, toe:-70, hn:[178, 180], ed:'d'}), b:fr({hip:[98, 158], t:8, th:188, sh:188, toe:-70, hn:[178, 180], ed:'d'}), still:1,
+    notes:[{f:'b', j:'hip', dx:-10, dy:-24, t:'Squeeze glutes, ribs down'}]},
+  climbers:{a:fr({}, PLANK), b:fr({th:-40, sh:-100, th2:200, sh2:200}, PLANK), notes:[{f:'b', j:'knee', dx:6, dy:22, t:'Drive knees, hips stay low'}]},
+  burpee:{a:fr({}, PLANK), b:fr({hip:[100, 80], t:90, ft:[102, 172], toe:30, hn:{s:[6, -56]}, ed:'b'}), notes:[{f:'b', j:'hand', dx:10, dy:-6, t:'Jump and clap overhead'}]},
+  dips:{a:fr({hip:[106, 104], t:86, th:-100, sh:-120, toe:-70, hn:[112, 96], ed:'b'}), b:fr({hip:[100, 134], t:72, th:-104, sh:-126, toe:-70, hn:[112, 96], ed:'b'}), props:[['bar', 94, 134, 98]],
+    notes:[{f:'b', j:'elb', dx:-30, dy:-12, t:'Shoulders down, slight lean'}]},
+  benchdip:{a:fr({hip:[110, 132], t:88, ft:[176, 178], kd:'u', hn:[96, 128], ed:'b'}), b:fr({hip:[110, 162], t:84, ft:[176, 178], kd:'u', hn:[96, 128], ed:'b'}), props:[['bench', 60, 128, 46]], notes:[{f:'b', j:'elb', dx:-26, dy:-22, t:'Elbows straight back'}]},
+  ohp:{a:fr({t:92, hd:96, hn:{s:[9, -2]}, ed:'d'}), b:fr({t:90, hd:90, hn:{s:[2, -57]}, ed:'d'}), eq:'bb', guide:{path:'hand', label:'Bar path: straight up'},
+    notes:[{f:'a', j:'hand', dx:24, dy:6, t:'Bar on front delts, elbows under'}, {f:'b', j:'head', dx:24, dy:-6, t:'Head through at the top'}, {f:'a', j:'hip', dx:-34, dy:6, t:'Glutes tight, no lean back'}],
+    bad:{f:'b', o:{t:110, hd:116, hip:[110, 86]}, t:'Leaning way back'}},
+  dbpress:{a:fr({t:91, hn:{s:[4, -2]}, ed:'d', hn2:{s:[4, -2]}}), b:fr({t:90, hn:{s:[2, -57]}, ed:'d', hn2:{s:[2, -57]}}), eq:'db', notes:[{f:'b', j:'hand', dx:16, dy:4, t:'Press up, not out'}]},
+  landmine:{a:fr({hip:[96, 90], t:86, ft:[108, 178], ft2:[74, 176], toe2:20, hn:{s:[10, -4]}, ed:'d', ropeTo:[30, 182]}), b:fr({hip:[98, 90], t:84, ft:[108, 178], ft2:[74, 176], toe2:20, hn:{s:[48, -30]}, ed:'d'}), eq:'bbs',
+    notes:[{f:'b', j:'hand', dx:6, dy:-18, t:'Press up and forward'}]},
+  hspu:{a:fr({hip:[110, 64], t:-90, hd:-90, th:90, sh:90, toe:90, hn:[110, 180], ed:'b'}), b:fr({hip:[110, 86], t:-90, hd:-90, th:90, sh:90, toe:90, hn:[110, 180], ed:'b'}), props:[['wall', 96, 20]],
+    notes:[{f:'b', j:'head', dx:30, dy:-4, t:'Head to the floor, tripod'}]},
+  pike:{a:fr({hip:[104, 112], t:-52, hd:-60, ft:[50, 178], kd:'b', toe:30, hn:[150, 180], ed:'b'}), b:fr({hip:[110, 118], t:-74, hd:-84, ft:[50, 178], kd:'b', toe:30, hn:[150, 180], ed:'b'}),
+    notes:[{f:'b', j:'head', dx:26, dy:-30, t:'Head goes in front of the hands'}]},
+  lateral:{front:1, a:{ua:-80, fa:-80}, b:{ua:-4, fa:0}, eq:'db', notes:[{f:'b', j:'hand', dx:0, dy:-18, t:'Lead with elbows to shoulder height'}]},
+  ytw:{front:1, a:{ua:-70, fa:-70}, b:{ua:45, fa:45}, notes:[{f:'b', j:'hand', dx:0, dy:-14, t:'Thumbs up, squeeze shoulder blades'}]},
+  pullapart:{front:1, a:{ua:-5, fa:-5, hand:'band'}, b:{ua:-2, fa:2}, eq:'band', notes:[{f:'b', j:'hand', dx:0, dy:-18, t:'Band to your chest, arms straight'}]},
+  shrug:{front:1, a:{ua:-88, fa:-90, shr:0}, b:{ua:-88, fa:-90, shr:-8}, eq:'db', notes:[{f:'b', j:'sho', dx:10, dy:-20, t:'Straight up to the ears, pause'}]},
+  facepull:{a:fr({hn:{s:[54, -6]}, ed:'d', cableTo:[214, 58]}), b:fr({hn:{s:[6, -16]}, ed:'b', cableTo:[214, 58]}), eq:'cable', notes:[{f:'b', j:'elb', dx:-34, dy:-12, t:'Pull to your face, elbows high'}]},
+  rowbb:{a:fr({hip:[60, 100], t:28, hd:20, ft:[102, 178], hn:{s:[2, 57]}, ed:'b'}), b:fr({hip:[60, 100], t:30, hd:22, ft:[102, 178], hn:{h:[34, 6]}, ed:'u'}), eq:'bb', guide:{vline:106, label:'Bar stays over midfoot'},
+    notes:[{f:'a', j:'hip', dx:-28, dy:-22, t:'Hinge, back flat'}, {f:'b', j:'elb', dx:-26, dy:-22, t:'Elbows drive back'}, {f:'b', j:'hand', dx:24, dy:20, t:'Pull to your belly'}],
+    bad:{f:'b', o:{t:62, tc:-6}, t:'Standing up to cheat it'}},
+  pendlay:{a:fr({hip:[58, 108], t:8, hd:0, ft:[102, 178], hn:[110, 167], ed:'b'}), b:fr({hip:[58, 108], t:10, hd:2, ft:[102, 178], hn:{h:[40, 10]}, ed:'u'}), eq:'bb', notes:[{f:'a', j:'sho', dx:-8, dy:-26, t:'Back flat to the floor'}, {f:'b', j:'elb', dx:-12, dy:-26, t:'Explode up, set it down each rep'}]},
+  csrow:{a:fr({hip:[64, 132], t:44, ft:[96, 178], hn:{s:[4, 57]}, ed:'b'}), b:fr({hip:[64, 132], t:44, ft:[96, 178], hn:{s:[-20, 34]}, ed:'u'}), eq:'db', props:[['incl', 74, 140, 124, 100]], notes:[{f:'b', j:'elb', dx:-28, dy:-24, t:'Chest stays on the pad'}]},
+  sealrow:{a:fr({hip:[60, 118], t:0, hd:-10, th:180, sh:180, toe:-90, hn:{s:[2, 57]}, ed:'b'}), b:fr({hip:[60, 118], t:0, hd:-10, th:180, sh:180, toe:-90, hn:{s:[-12, 18]}, ed:'u'}), eq:'bb', props:[['bench', 30, 126, 110]],
+    notes:[{f:'b', j:'elb', dx:-14, dy:-26, t:'No body English at all'}]},
+  dbrow:{a:fr({hip:[60, 106], t:6, hd:-4, ft:[96, 178], ft2:[70, 178], hn2:[150, 140], ed2:'b', hn:{s:[2, 57]}, ed:'b'}), b:fr({hip:[60, 106], t:8, hd:-2, ft:[96, 178], ft2:[70, 178], hn2:[150, 140], ed2:'b', hn:{h:[38, 8]}, ed:'u'}),
+    eq:'db1', props:[['bench', 120, 140, 60]], notes:[{f:'b', j:'elb', dx:-22, dy:-24, t:'Elbow to your hip pocket'}]},
+  cablerow:{a:fr({hip:[86, 160], t:96, th:4, sh:-4, toe:80, hn:{s:[58, 6]}, ed:'d', cableTo:[220, 150]}), b:fr({hip:[86, 160], t:90, th:4, sh:-4, toe:80, hn:{s:[12, 34]}, ed:'b', cableTo:[220, 150]}), eq:'cable', props:[['box', 60, 166, 40]],
+    notes:[{f:'b', j:'elb', dx:-30, dy:-12, t:'Chest up, squeeze the shoulder blades'}]},
+  invrow:{a:fr({hip:[116, 164], t:172, hd:176, th:-8, sh:-8, toe:70, hn:[62, 100], ed:'d'}), b:fr({hip:[123, 138], t:155, hd:160, th:-25, sh:-25, toe:70, hn:[62, 100], ed:'d'}), props:[['bar', 40, 76, 100]],
+    notes:[{f:'b', j:'hip', dx:16, dy:-24, t:'Body stiff like a plank'}, {f:'b', j:'sho', dx:-14, dy:-24, t:'Chest to the bar'}]},
+  pullup:{a:fr({}, HANG), b:fr({hip:[100, 108], t:86, th:-96, sh:-104}, HANG), props:[['bar', 60, 170, 34]],
+    notes:[{f:'a', j:'sho', dx:-36, dy:-12, t:'Start from a dead hang'}, {f:'b', j:'head', dx:28, dy:-4, t:'Chin over the bar'}, {f:'b', j:'elb', dx:-30, dy:10, t:'Pull elbows to your ribs'}]},
+  pulldown:{a:fr({hip:[100, 150], t:92, ft:[150, 178], kd:'u', hn:{s:[4, -58]}, ed:'d', cableTo:[106, 18]}), b:fr({hip:[100, 150], t:98, ft:[150, 178], kd:'u', hn:{s:[8, -2]}, ed:'b', cableTo:[106, 18]}), eq:'cable', props:[['box', 76, 156, 46]],
+    notes:[{f:'b', j:'elb', dx:-28, dy:4, t:'Bar to upper chest'}]},
+  hang:{a:fr({}, HANG), b:fr({hip:[104, 151]}, HANG), props:[['bar', 60, 170, 34]], still:1, notes:[{f:'b', j:'sho', dx:-34, dy:-8, t:'Shoulders active, not shrugged'}]},
+  hlr:{a:fr({}, HANG), b:fr({th:-6, sh:-6, toe:0}, HANG), props:[['bar', 60, 170, 34]], notes:[{f:'b', j:'ank', dx:-4, dy:-18, t:'Raise with abs, no swing'}]},
+  muscleup:{a:fr({}, HANG), b:fr({hip:[110, 86], t:84, th:-92, sh:-100, hn:[108, 34], ed:'b'}, HANG), props:[['bar', 60, 170, 34]], notes:[{f:'b', j:'sho', dx:24, dy:-10, t:'Pull high, turn over the bar'}]},
+  ropeclimb:{a:fr({hip:[104, 132], t:92, th:-40, sh:-110, toe:-40, hn:[110, 54], ed:'b'}), b:fr({hip:[104, 100], t:92, th:-80, sh:-100, toe:-40, hn:[110, 54], ed:'b'}), props:[['wall', 112, 10]], notes:[{f:'b', j:'knee', dx:18, dy:-4, t:'Pinch the rope with your feet'}]},
+  curl:{a:fr({ua:-88, fa:-84}), b:fr({ua:-84, fa:92}), eq:'db', notes:[{f:'b', j:'elb', dx:-30, dy:6, t:'Elbows pinned to your sides'}, {f:'b', j:'hand', dx:22, dy:-6, t:'Squeeze at the top'}],
+    bad:{f:'b', o:{t:112, hip:[106, 86], ua:-50}, t:'Swinging it up'}},
+  curlbb:{a:fr({ua:-88, fa:-84}), b:fr({ua:-84, fa:92}), eq:'bbs', notes:[{f:'b', j:'elb', dx:-30, dy:6, t:'Elbows pinned to your sides'}]},
+  preacher:{a:fr({hip:[96, 150], t:80, ft:[140, 178], kd:'u', ua:-40, fa:-38}), b:fr({hip:[96, 150], t:80, ft:[140, 178], kd:'u', ua:-40, fa:70}), eq:'bbs', props:[['incl', 112, 108, 138, 128]],
+    notes:[{f:'a', j:'hand', dx:4, dy:22, t:'All the way down, no bounce'}]},
+  pushdown:{a:fr({ua:-86, fa:10, cableTo:[150, 20]}), b:fr({ua:-86, fa:-88, cableTo:[150, 20]}), eq:'cable', notes:[{f:'b', j:'elb', dx:-30, dy:0, t:'Elbows locked to your sides'}]},
+  ohtri:{a:fr({ua:98, fa:-80}), b:fr({ua:98, fa:94}), eq:'db1', notes:[{f:'a', j:'elb', dx:20, dy:-12, t:'Elbows point up, close to head'}]},
+  wrist:{a:fr({hip:[96, 150], t:76, ft:[150, 178], kd:'u', ua:-50, fa:0, hk:-50}), b:fr({hip:[96, 150], t:76, ft:[150, 178], kd:'u', ua:-50, fa:0, hk:40}), eq:'bbs', notes:[{f:'b', j:'hand', dx:12, dy:-20, t:'Only the wrists move'}]},
+  carry:{a:fr({ft:[124, 178], ft2:[78, 176], toe2:24, hn:{s:[4, 58]}, ed:'b', hn2:{s:[0, 58]}}), b:fr({ft:[84, 176], toe:24, ft2:[122, 178], hn:{s:[0, 58]}, ed:'b', hn2:{s:[4, 58]}}), eq:'db',
+    notes:[{f:'a', j:'head', dx:26, dy:-6, t:'Tall, shoulders back, short steps'}]},
+  plank2:{a:fr({hip:[98, 152], t:10, th:189, sh:189, toe:-70, hn:[140, 178], ed:'u'}), b:fr({hip:[98, 152], t:10, th:189, sh:189, toe:-70, hn:[140, 178], ed:'u'}), still:1, notes:[{f:'b', j:'hand', dx:-6, dy:-26, t:'Weight on the first two knuckles'}]},
+  crunch:{a:fr({hip:[110, 172], t:180, hd:180, ft:[150, 178], kd:'u', hn:{s:[-6, -8]}, ed:'u'}), b:fr({hip:[110, 172], t:146, hd:130, tc:-5, ft:[150, 178], kd:'u', hn:{s:[-6, -8]}, ed:'u'}),
+    notes:[{f:'b', j:'sho', dx:-6, dy:-26, t:'Ribs to hips, slow'}]},
+  hollow:{a:fr({hip:[110, 172], t:172, hd:160, th:6, sh:6, toe:-10, ua:168, fa:168}), b:fr({hip:[110, 174], t:166, hd:156, th:12, sh:12, toe:-10, ua:164, fa:164}), still:1, notes:[{f:'b', j:'hip', dx:-4, dy:-30, t:'Low back pressed to the floor'}]},
+  deadbug:{a:fr({hip:[110, 172], t:180, hd:180, th:90, sh:0, toe:90, ua:90, fa:90}), b:fr({hip:[110, 172], t:180, hd:180, th:90, sh:0, toe:90, th2:10, sh2:4, ua:90, fa:90, ua2:178, fa2:178}),
+    notes:[{f:'b', j:'hip', dx:-10, dy:-30, t:'Back flat, reach long'}]},
+  twist:{a:fr({hip:[104, 168], t:126, ft:[150, 170], kd:'u', toe:20, hn:{s:[30, 10]}, ed:'d'}), b:fr({hip:[104, 168], t:122, ft:[150, 170], kd:'u', toe:20, hn:{s:[10, 22]}, ed:'d'}), notes:[{f:'b', j:'sho', dx:-30, dy:-14, t:'Turn the shoulders, not just the arms'}]},
+  abwheel:{a:fr({hip:[110, 132], t:30, th:-90, sh:180, toe:-90, hn:[132, 172], ed:'d'}), b:fr({hip:[148, 150], t:10, th:220, sh:180, toe:-90, hn:[214, 172], ed:'d'}), props:[['roll', 214, 177, 7]],
+    notes:[{f:'b', j:'hip', dx:-20, dy:-26, t:'Ribs down, don\'t let the hips sag'}]},
+  lsit:{a:fr({hip:[100, 150], t:92, th:0, sh:0, toe:0, hn:[104, 170], ed:'b'}), b:fr({hip:[100, 148], t:92, th:2, sh:2, toe:0, hn:[104, 170], ed:'b'}), still:1, props:[['box', 92, 170, 18]],
+    notes:[{f:'b', j:'knee', dx:6, dy:-22, t:'Push down, shoulders away from ears'}]},
+  dragonflag:{a:fr({hip:[110, 126], t:184, hd:186, th:20, sh:20, toe:20, hn:[52, 122], ed:'u'}), b:fr({hip:[110, 104], t:200, hd:200, th:58, sh:58, toe:58, hn:[52, 122], ed:'u'}), props:[['bench', 46, 128, 100]],
+    notes:[{f:'b', j:'hip', dx:12, dy:4, t:'Body stays straight like a board'}]},
+  vup:{a:fr({hip:[110, 174], t:178, hd:178, th:4, sh:4, toe:0, ua:176, fa:176}), b:fr({hip:[110, 168], t:130, hd:120, th:52, sh:52, toe:52, ua:50, fa:50}), notes:[{f:'b', j:'hand', dx:16, dy:-10, t:'Hands meet toes'}]},
+  pallof:{a:fr({ft:[110, 178], hn:{s:[12, 24]}, ed:'d', cableTo:[36, 120]}), b:fr({ft:[110, 178], hn:{s:[54, 20]}, ed:'d', cableTo:[36, 120]}), eq:'cable', notes:[{f:'b', j:'hand', dx:4, dy:-18, t:'Press out, don\'t let it turn you'}]},
+  getup:{a:fr({hip:[110, 172], t:180, hd:180, ft:[146, 178], kd:'u', hn:{s:[0, -56]}, ed:'b'}), b:fr({hip:[98, 136], t:90, ft:[132, 178], th2:-90, sh2:180, toe2:-90, hn:{s:[0, -57]}, ed:'b'}), eq:'kb',
+    notes:[{f:'b', j:'hand', dx:16, dy:4, t:'Eyes on the bell the whole time'}]},
+  chop:{a:fr({ft:[110, 178], hn:{s:[40, -40]}, ed:'d', hn2:{s:[40, -40]}, cableTo:[210, 24]}), b:fr({t:86, ft:[110, 178], hn:{s:[30, 40]}, ed:'d', hn2:{s:[30, 40]}, cableTo:[210, 24]}), eq:'cable', notes:[{f:'b', j:'hand', dx:16, dy:4, t:'Turn through the hips'}]},
+  necklie:{a:fr({hip:[132, 128], t:180, hd:210, ft:[170, 178], kd:'u', hn:{s:[10, -8]}, ed:'u'}), b:fr({hip:[132, 128], t:180, hd:146, ft:[170, 178], kd:'u', hn:{s:[10, -8]}, ed:'u'}), props:[['bench', 78, 136, 74]],
+    notes:[{f:'b', j:'head', dx:-6, dy:-22, t:'Slow, small range at first'}]},
+  neckext:{a:fr({hip:[82, 128], t:0, hd:-34, th:180, sh:180, toe:-90, hn:{s:[2, 40]}}), b:fr({hip:[82, 128], t:0, hd:22, th:180, sh:180, toe:-90, hn:{s:[2, 40]}}), props:[['bench', 40, 136, 92]],
+    notes:[{f:'b', j:'head', dx:6, dy:-24, t:'Lift the head back, slow'}]},
+  neckside:{front:1, a:{ua:-88, fa:-90, tilt:0}, b:{ua:-88, fa:-90, tilt:-22}, notes:[{f:'b', j:'head', dx:20, dy:-12, t:'Ear toward shoulder, then back'}]},
+  harness:{a:fr({hip:[86, 96], t:46, hd:-30, ft:[108, 178], hn:[122, 116], ed:'d'}), b:fr({hip:[86, 96], t:46, hd:46, ft:[108, 178], hn:[122, 116], ed:'d'}), eq:'harness', props:[['box', 116, 118, 22]],
+    notes:[{f:'b', j:'head', dx:14, dy:-18, t:'Start very light'}]},
+  run:{a:fr({t:80, ft:[136, 170], toe:10, ft2:[58, 158], toe2:40, kd2:'b', hn:{s:[-14, 34]}, ed:'d', hn2:{s:[22, 20]}, ed2:'d'}), b:fr({t:80, ft:[64, 158], toe:40, kd:'b', ft2:[136, 170], toe2:10, hn:{s:[22, 20]}, ed:'d', hn2:{s:[-14, 34]}, ed2:'d'}),
+    notes:[{f:'a', j:'head', dx:24, dy:-4, t:'Tall, light, quick feet'}]},
+  walk:{a:fr({ft:[124, 178], ft2:[78, 176], toe2:20}), b:fr({ft:[84, 176], toe:20, ft2:[122, 178]}), notes:[{f:'a', j:'head', dx:24, dy:-4, t:'Swing the arms, breathe'}]},
+  rowerg:{a:fr({hip:[110, 166], t:68, ft:[152, 176], toe:70, kd:'u', hn:{s:[48, 10]}, ed:'d', cableTo:[230, 150]}), b:fr({hip:[110, 166], t:106, th:-2, sh:-6, toe:80, hn:{s:[12, 30]}, ed:'b', cableTo:[230, 150]}), eq:'cable',
+    notes:[{f:'b', j:'hip', dx:-26, dy:-28, t:'Legs, then back, then arms'}]},
+  rope:{a:fr({ft:[102, 176], toe:12, hn:{s:[14, 44]}, ed:'b'}), b:fr({hip:[100, 80], ft:[102, 170], toe:22, hn:{s:[14, 44]}, ed:'b'}), notes:[{f:'b', j:'ank', dx:22, dy:-12, t:'Small hops on the balls of your feet'}]},
+  fight:{a:fr({hip:[96, 92], t:86, ft:[116, 178], ft2:[72, 176], toe2:24, hn:{s:[22, -6]}, ed:'d', hn2:{s:[14, -4]}, ed2:'d'}), b:fr({hip:[100, 92], t:82, ft:[116, 178], ft2:[72, 176], toe2:30, hn:{s:[58, -2]}, ed:'d', hn2:{s:[14, -4]}, ed2:'d'}),
+    props:[['bag', 168, 50, 90]], notes:[{f:'a', j:'hand2', dx:18, dy:-20, t:'Hands up, chin down'}, {f:'b', j:'hand', dx:-6, dy:-20, t:'Turn the hip into it'}]},
+  kick:{a:fr({hip:[96, 92], t:86, ft:[100, 178], ft2:[72, 176], toe2:24, hn:{s:[20, -6]}, ed:'d'}), b:fr({hip:[94, 94], t:104, ft:[96, 178], th2:8, sh2:2, toe2:0, hn:{s:[16, -4]}, ed:'d'}),
+    props:[['bag', 168, 50, 90]], notes:[{f:'b', j:'knee2', dx:-4, dy:-24, t:'Shin is the weapon: build it slowly'}]},
+  shinroll:{a:fr({hip:[86, 170], t:96, th:30, sh:-55, toe:-40, hn:[124, 140], ed:'d'}), b:fr({hip:[86, 170], t:84, th:30, sh:-55, toe:-40, hn:[142, 158], ed:'d'}), eq:'shinpin',
+    notes:[{f:'b', j:'hand', dx:10, dy:-24, t:'Light pressure, work up over weeks'}]},
+  sledge:{a:fr({hip:[96, 88], t:96, ft:[112, 178], ft2:[78, 176], toe2:20, hn:{s:[-20, -50]}, ed:'u', hn2:{s:[-14, -50]}}), b:fr({hip:[92, 116], t:46, ft:[112, 178], ft2:[78, 176], toe2:20, hn:{s:[30, 36]}, ed:'b', hn2:{s:[24, 40]}}), eq:'hammer',
+    props:[['box', 138, 160, 40]], notes:[{f:'b', j:'hand', dx:-24, dy:24, t:'Slide the top hand down, hips snap'}]},
+  battle:{a:fr({hip:[96, 116], t:80, ft:[116, 178], ft2:[78, 176], hn:{s:[36, -8]}, ed:'d', ropeTo:[220, 178]}), b:fr({hip:[96, 116], t:80, ft:[116, 178], ft2:[78, 176], hn:{s:[36, 34]}, ed:'d', ropeTo:[220, 178]}), eq:'rope',
+    notes:[{f:'b', j:'hip', dx:-30, dy:-10, t:'Sit low, fast waves'}]},
+  sled:{a:fr({hip:[86, 102], t:28, ft:[120, 176], toe:20, ft2:[54, 172], toe2:40, kd2:'b', hn:[148, 110], ed:'d'}), b:fr({hip:[86, 102], t:28, ft:[60, 172], toe:40, kd:'b', ft2:[120, 176], toe2:20, hn:[148, 110], ed:'d'}),
+    props:[['sled', 136]], notes:[{f:'a', j:'hip', dx:-28, dy:-22, t:'Low and long, drive through the floor'}]},
+  bike:{a:fr({hip:[96, 110], t:62, ft:[118, 160], toe:0, ft2:[100, 140], toe2:10, kd2:'f', hn:[148, 106], ed:'d'}), b:fr({hip:[96, 110], t:62, ft:[100, 140], toe:10, ft2:[118, 160], toe2:0, hn:[148, 106], ed:'d'}),
+    props:[['roll', 110, 150, 18], ['box', 86, 116, 18]], notes:[{f:'a', j:'knee', dx:20, dy:-26, t:'Smooth circles'}]},
+  swim:{a:fr({hip:[90, 110], t:2, hd:-6, th:182, sh:182, toe:-90, ua:4, fa:4}), b:fr({hip:[90, 110], t:2, hd:-6, th:178, sh:178, toe:-90, ua:-90, fa:-120}), notes:[{f:'a', j:'hand', dx:-4, dy:-20, t:'Long body, reach'}]},
+  couch:{a:fr({hip:[98, 124], t:96, ft:[140, 178], th2:-90, sh2:90, toe2:180, hn:{h:[24, 4]}}), b:fr({hip:[100, 126], t:100, ft:[140, 178], th2:-86, sh2:90, toe2:180, hn:{h:[24, 4]}}), props:[['wall', 88, 110]], still:1,
+    notes:[{f:'b', j:'hip', dx:-34, dy:-24, t:'Squeeze the back glute, stay tall'}]},
+  pigeon:{a:fr({hip:[100, 168], t:84, th:0, sh:200, toe:-90, th2:190, sh2:184, toe2:-90, hn:[132, 180], ed:'b'}), b:fr({hip:[100, 170], t:40, th:0, sh:200, toe:-90, th2:190, sh2:184, toe2:-90, hn:[150, 180], ed:'b'}),
+    notes:[{f:'b', j:'hip', dx:-24, dy:-24, t:'Square the hips, breathe into it'}]},
+  airplane:{a:fr({hip:[100, 86], t:20, th:-90, sh:-90, th2:190, sh2:190, toe2:-90, hn:{s:[2, 56]}}), b:fr({hip:[100, 86], t:20, th:-90, sh:-90, th2:200, sh2:200, toe2:-90, ua:170, fa:170, hn2:{s:[0, -56]}}),
+    notes:[{f:'b', j:'knee2', dx:-14, dy:-24, t:'Open the hip slowly, stay balanced'}]},
+  roller:{a:fr({hip:[110, 168], t:160, hd:170, ft:[150, 178], kd:'u', hn:{s:[-4, -10]}, ed:'u'}), b:fr({hip:[110, 168], t:176, hd:200, ft:[150, 178], kd:'u', hn:{s:[-4, -10]}, ed:'u'}), props:[['roll', 92, 160, 8]],
+    notes:[{f:'b', j:'sho', dx:-20, dy:-20, t:'Arch over the roller, one spot at a time'}]},
+  ankle:{a:fr({hip:[94, 126], t:92, ft:[126, 178], th2:-90, sh2:180, toe2:-90, hn:{h:[30, 0]}}), b:fr({hip:[104, 126], t:92, ft:[126, 178], th2:-80, sh2:180, toe2:-90, hn:{h:[30, 0]}}),
+    notes:[{f:'b', j:'knee', dx:20, dy:-20, t:'Knee past toes, heel down'}]},
+  catcow:{a:fr({hip:[70, 132], t:0, tc:7, hd:-40, th:-90, sh:180, toe:-90, hn:[126, 180], ed:'b'}), b:fr({hip:[70, 132], t:0, tc:-7, hd:30, th:-90, sh:180, toe:-90, hn:[126, 180], ed:'b'}),
+    notes:[{f:'b', j:'sho', dx:-20, dy:-26, t:'Move one bone at a time'}]},
+  dislocate:{a:fr({hn:{s:[24, 46]}, ed:'d'}), b:fr({hn:{s:[-30, -42]}, ed:'u'}), eq:'stick', notes:[{f:'b', j:'hand', dx:16, dy:-14, t:'Wide grip, arms straight'}]},
+  ninety:{a:fr({hip:[100, 174], t:92, ft:[158, 180], kd:'u', th2:196, sh2:196, toe2:-90, hn:{h:[-12, 0]}}), b:fr({hip:[100, 174], t:58, ft:[158, 180], kd:'u', th2:196, sh2:196, toe2:-90, hn:{h:[-12, 0]}}), still:1,
+    notes:[{f:'b', j:'sho', dx:-10, dy:-24, t:'Tall chest, lean over the front shin'}]},
+  splits:{front:1, a:{ua:-60, fa:-60, legs:16}, b:{ua:-40, fa:-40, legs:62}, still:1, notes:[{f:'b', j:'hip', dx:0, dy:-30, t:'Ease in, never bounce'}]},
+  jacks:{front:1, a:{ua:-80, fa:-80, legs:4}, b:{ua:70, fa:70, legs:24}},
+  grip:{a:fr({ua:-60, fa:-20, hk:0}), b:fr({ua:-60, fa:-20, hk:-6}), eq:'db1', still:1, notes:[{f:'b', j:'hand', dx:16, dy:-14, t:'Crush and hold, then slow open'}]},
+  bucket:{a:fr({hip:[90, 110], t:60, ft:[108, 178], hn:[140, 160], ed:'b'}), b:fr({hip:[90, 110], t:60, ft:[108, 178], hn:[142, 164], ed:'b'}), props:[['bucket', 126, 150]], still:1,
+    notes:[{f:'b', j:'hand', dx:-24, dy:-34, t:'Open, close, twist, keep moving'}]},
+  rollerwr:{a:fr({hn:{s:[54, 8]}, ed:'d', cord:58}), b:fr({hn:{s:[54, 8]}, ed:'d', cord:20}), eq:'roller', notes:[{f:'b', j:'hand', dx:-10, dy:-18, t:'Roll it up, then lower it slow'}]},
+  legpress:{a:fr({hip:[96, 150], t:128, hd:120, ft:[118, 104], kd:'u', toe:40, hn:{h:[4, 2]}, ed:'d'}), b:fr({hip:[96, 150], t:128, hd:120, ft:[158, 82], kd:'u', toe:40, hn:{h:[4, 2]}, ed:'d'}),
+    props:[['incl', 50, 128, 96, 158], ['box', 70, 158, 40]], notes:[{f:'a', j:'knee', dx:16, dy:-24, t:'Low back stays on the pad'}, {f:'b', j:'knee', dx:10, dy:22, t:'Stop just short of locking the knees'}]},
+  legext:{a:fr({hip:[96, 148], t:92, th:0, sh:-88, toe:0, hn:{h:[2, 6]}, ed:'d'}), b:fr({hip:[96, 148], t:92, th:0, sh:-6, toe:80, hn:{h:[2, 6]}, ed:'d'}), props:[['box', 70, 156, 44]],
+    notes:[{f:'b', j:'knee', dx:6, dy:-24, t:'Squeeze the quads for a second at the top'}]},
+  backext:{a:fr({hip:[100, 104], t:-66, hd:-70, th:206, sh:206, toe:-60, hn:{s:[6, 12]}, ed:'b'}), b:fr({hip:[100, 104], t:20, hd:24, th:206, sh:206, toe:-60, hn:{s:[6, 12]}, ed:'b'}),
+    props:[['box', 82, 110, 30]], notes:[{f:'b', j:'hip', dx:-4, dy:-28, t:'Stop when your body is straight, no arching past it'}]},
+  fistplank:{a:fr({}, PLANK), b:fr({}, PLANK), still:1, notes:[{f:'b', j:'hand', dx:14, dy:-18, t:'Weight on the first two knuckles, wrist straight'}]},
+};
+/* front view, for side-to-side moves */
+function frontFigure(P, heat) {
+  const c = s => heat[s] === 'p' ? 'fm hot' : heat[s] === 's' ? 'fm warm' : 'fm';
+  const cx = 120, hipY = 92, shY = 40 + (P.shr || 0), sw = 18, hw = 9, tilt = P.tilt || 0, lg = P.legs || 4;
+  const o = [];
+  const legPts = s => { const k = add([cx + s * hw, hipY], vec(-90 + s * lg, LEN.th)); const a = add(k, vec(-90 + s * lg, LEN.sh)); return [k, a]; };
+  const [kR, aR] = legPts(1), [kL, aL] = legPts(-1);
+  const floorY = Math.max(aR[1], aL[1]) + 6, dy = FLOOR - floorY;
+  const T = p => [p[0], p[1] + dy];
+  const hipR = T([cx + hw, hipY]), hipL = T([cx - hw, hipY]), shR = T([cx + sw, shY]), shL = T([cx - sw, shY]);
+  o.push(`<path class="${c('to')}" d="M${pt(T([cx - sw - 3, shY - 2]))}L${pt(T([cx + sw + 3, shY - 2]))}L${pt(T([cx + hw + 7, hipY + 4]))}L${pt(T([cx - hw - 7, hipY + 4]))}Z"/>`);
+  o.push(limb(hipR, T(kR), 15, 15, 10, c('th')) + limb(T(kR), T(aR), 10, 11, 6, c('sh')) + limb(hipL, T(kL), 15, 15, 10, c('th')) + limb(T(kL), T(aL), 10, 11, 6, c('sh')));
+  o.push(`<rect class="fm" x="${f1(T(aR)[0] - 3)}" y="${f1(T(aR)[1])}" width="10" height="6" rx="3"/><rect class="fm" x="${f1(T(aL)[0] - 7)}" y="${f1(T(aL)[1])}" width="10" height="6" rx="3"/>`);
+  const nk = T([cx, shY - 8]), hd = add(nk, vec(90 + tilt, 12));
+  o.push(limb(T([cx, shY]), add(nk, vec(90 + tilt, 2)), 9, 9, 8, c('nk')) + `<circle class="fm hd" cx="${f1(hd[0])}" cy="${f1(hd[1])}" r="${LEN.head}"/>`);
+  const arm = (s, sh) => { const e = add(sh, vec(s > 0 ? P.ua : 180 - P.ua, LEN.ua)), w = add(e, vec(s > 0 ? P.fa : 180 - P.fa, LEN.fa)); return [e, w]; };
+  const [eR, wR] = arm(1, shR), [eL, wL] = arm(-1, shL);
+  o.push(limb(shR, eR, 10, 10, 7, c('ua')) + limb(eR, wR, 7, 7, 5, c('fa')) + limb(shL, eL, 10, 10, 7, c('ua')) + limb(eL, wL, 7, 7, 5, c('fa')));
+  o.push(`<circle class="${c('so')}" cx="${f1(shR[0])}" cy="${f1(shR[1])}" r="7"/><circle class="${c('so')}" cx="${f1(shL[0])}" cy="${f1(shL[1])}" r="7"/>`);
+  o.push(`<circle class="${c('hip')}" cx="${cx}" cy="${f1(hipY + dy)}" r="10"/>`);
+  o.push(`<g class="bones"><line class="fb" x1="${cx}" y1="${f1(hipY + dy)}" x2="${cx}" y2="${f1(shY + dy)}"/><line class="fb" x1="${f1(shL[0])}" y1="${f1(shL[1])}" x2="${f1(shR[0])}" y2="${f1(shR[1])}"/></g>`);
+  const J = {hand:wR, hand2:wL, sho:shR, head:hd, hip:[cx, hipY + dy], elb:eR, knee:T(kR), ank:T(aR)};
+  return {svg:o.join(''), J};
+}
+function frontEq(eq, J) {
+  if (!eq) return '';
+  const db = c => `<rect class="eq" x="${f1(c[0] - 6)}" y="${f1(c[1] - 6)}" width="12" height="12" rx="3"/>`;
+  if (eq === 'db') return db(J.hand) + db(J.hand2);
+  if (eq === 'band') return `<line class="eq-band" x1="${f1(J.hand2[0])}" y1="${f1(J.hand2[1])}" x2="${f1(J.hand[0])}" y2="${f1(J.hand[1])}"/>`;
+  return '';
+}
+/* one frame of a pattern, as SVG pieces, plus where every joint is */
+function frameAt(pat, k, o = {}) {
+  const P = mixVal(pat.a, pat.b, k);
+  if (o.over) Object.assign(P, o.over);
+  const heat = segHeat(o.m, o.m2);
+  if (pat.front) { const r = frontFigure(P, heat); return {svg:r.svg + frontEq(o.eq ?? pat.eq, r.J), J:r.J}; }
+  const J = joints(P);
+  const hk = P.hk != null ? (() => { const e = add(J.hand, vec(angOf(J.elb, J.hand) + P.hk, 6)); return `<line class="fm-l" x1="${f1(J.hand[0])}" y1="${f1(J.hand[1])}" x2="${f1(e[0])}" y2="${f1(e[1])}"/>`; })() : '';
+  return {svg:figureBody(J, heat) + hk + drawEq(o.eq ?? pat.eq, J, P), J};
+}
+/* the frame of view that fits both ends of the move */
+function fitBox(pat, o) {
+  const xs = [], ys = [FLOOR + 4];
+  [0, .5, 1].forEach(k => { const {J} = frameAt(pat, k, o); Object.values(J).forEach(v => { if (Array.isArray(v) && v.length === 2 && typeof v[0] === 'number') { xs.push(v[0]); ys.push(v[1]); } }); });
+  (pat.props || []).forEach(p => {
+    const [k, a1, a2, a3, a4] = p;
+    if (k === 'bench' || k === 'box') { xs.push(a1, a1 + a3); ys.push(a2); }
+    else if (k === 'bar') { xs.push(a1, a2); ys.push(a3); }
+    else if (k === 'incl') { xs.push(a1, a3); ys.push(a2, a4); }
+    else if (k === 'wall') { xs.push(a1); }
+    else if (k === 'bag') { xs.push(a1, a1 + 22); ys.push(a2 - 20); }
+    else if (k === 'step') { xs.push(a1, a1 + a3); }
+    else if (k === 'roll') { xs.push(a1 - (a3 || 7), a1 + (a3 || 7)); ys.push(a2 - (a3 || 7)); }
+    else if (k === 'bucket') { xs.push(a1, a1 + 34); ys.push(a2); }
+    else if (k === 'sled') { xs.push(a1, a1 + 40); ys.push(FLOOR - 56); }
+  });
+  (pat.notes || []).forEach(n => { const {J} = frameAt(pat, n.f === 'a' ? 0 : 1, o); const j = J[n.j]; if (j) { const m = noteAt(j, n); xs.push(m[0] - 8, m[0] + 8); ys.push(m[1] - 8); } });
+  if (pat.guide && pat.guide.vline) { xs.push(pat.guide.vline); }
+  let x0 = Math.min(...xs) - 20, x1 = Math.max(...xs) + 20, y0 = Math.min(...ys) - 18, y1 = Math.max(...ys) + 2;
+  x0 = Math.max(x0, -60); x1 = Math.min(x1, 300);
+  let w = x1 - x0, h = y1 - y0; const want = 1.15;
+  if (w / h < want) { const nw = h * want; x0 -= (nw - w) / 2; w = nw; } else { const nh = w / want; y0 -= nh - h; h = nh; }
+  return [f1(x0), f1(y0), f1(w), f1(h)];
+}
+const noteAt = (j, n) => { const L = Math.hypot(n.dx, n.dy) || 1; return [j[0] + n.dx / L * 13, j[1] + n.dy / L * 13]; };
+function notesSVG(pat, k, o) {
+  return (pat.notes || []).map((n, i) => {
+    const want = n.f === 'a' ? 0 : 1, op = clamp(1 - Math.abs(k - want) * 2.4, 0, 1);
+    if (op <= 0) return '';
+    const {J} = frameAt(pat, k, o), j = J[n.j]; if (!j) return '';
+    const m = noteAt(j, n);
+    return `<g class="note n${i}" style="opacity:${f1(op)}"><line x1="${f1(j[0])}" y1="${f1(j[1])}" x2="${f1(m[0])}" y2="${f1(m[1])}"/><circle class="nd" cx="${f1(j[0])}" cy="${f1(j[1])}" r="1.8"/><circle cx="${f1(m[0])}" cy="${f1(m[1])}" r="6.2"/><text x="${f1(m[0])}" y="${f1(m[1] + 2.6)}" text-anchor="middle">${i + 1}</text></g>`;
+  }).join('');
+}
+/* which cue is showing right now, so the list under the drawing can light up */
+const noteOn = (pat, k) => (pat.notes || []).map(n => 1 - Math.abs(k - (n.f === 'a' ? 0 : 1)) * 2.4 > .5);
+function guideSVG(pat, o, vb) {
+  const g = pat.guide; if (!g) return '';
+  const fs = 7;
+  if (g.vline != null) { const right = g.vline + 3 + g.label.length * fs * .52 > +vb[0] + +vb[2] - 2;
+    return `<g class="guide"><line x1="${g.vline}" y1="${f1(vb[1] + 10)}" x2="${g.vline}" y2="${FLOOR}"/><text x="${right ? g.vline - 3 : g.vline + 3}" y="${f1(vb[1] + 14)}" text-anchor="${right ? 'end' : 'start'}" font-size="${f1(fs)}">${esc(g.label)}</text></g>`; }
+  if (g.path) { const ps = []; for (let i = 0; i <= 14; i++) ps.push(frameAt(pat, i / 14, o).J[g.path]); return `<g class="guide"><path d="M${ps.map(pt).join('L')}"/><text x="${f1(ps[0][0] + 22)}" y="${f1(ps[0][1] - 18)}" font-size="${f1(fs)}">${esc(g.label)}</text></g>`; }
+  return '';
+}
+function figureSVG(pid, o = {}, k = 1) {
+  const pat = PATTERNS[pid] || PATTERNS.squat, vb = fitBox(pat, o);
+  const ghost = pat.still ? '' : `<g class="ghost">${frameAt(pat, k > .5 ? 0 : 1, o).svg}</g>`;
+  return `<svg class="fig" viewBox="${vb.join(' ')}" role="img" aria-label="Form drawing">
+    <line class="floor" x1="${f1(vb[0])}" y1="${FLOOR}" x2="${f1(vb[0] + vb[2])}" y2="${FLOOR}"/>${drawProps(pat.props)}${guideSVG(pat, o, vb)}${ghost}
+    <g class="live">${frameAt(pat, k, o).svg}</g><g class="notes">${notesSVG(pat, k, o)}</g></svg>`;
+}
+function badSVG(pid, o = {}) {
+  const pat = PATTERNS[pid]; if (!pat || !pat.bad) return '';
+  const k = pat.bad.f === 'a' ? 0 : 1, vb = fitBox(pat, o);
+  return `<svg class="fig bad" viewBox="${vb.join(' ')}" role="img" aria-label="What to avoid"><line class="floor" x1="${f1(vb[0])}" y1="${FLOOR}" x2="${f1(vb[0] + vb[2])}" y2="${FLOOR}"/>${drawProps(pat.props)}
+    <g class="live">${frameAt(pat, k, Object.assign({}, o, {over:pat.bad.o, m:[], m2:[]})).svg}</g></svg>`;
+}
+/* play a move on a loop: pause at each end, lower slower than you lift */
+let figAnim = null;
+function playFigure(host, pid, o) {
+  stopFigure();
+  const pat = PATTERNS[pid] || PATTERNS.squat;
+  if (pat.still || calm()) { host.innerHTML = figureSVG(pid, o, 1); return; }
+  const vb = fitBox(pat, o), T = [700, 1400, 700, 1000], tot = T.reduce((a, b) => a + b, 0);
+  host.innerHTML = figureSVG(pid, o, 0);
+  const live = $('.live', host), notes = $('.notes', host), ghost = $('.ghost', host);
+  let t0 = performance.now(), paused = false, pAt = 0, lastSide = -1;
+  const step = now => {
+    if (!host.isConnected) { figAnim = null; return; }
+    if (!paused) {
+      const t = (now - t0) % tot; let k;
+      if (t < T[0]) k = 0; else if (t < T[0] + T[1]) k = ease((t - T[0]) / T[1]); else if (t < T[0] + T[1] + T[2]) k = 1; else k = 1 - ease((t - T[0] - T[1] - T[2]) / T[3]);
+      live.innerHTML = frameAt(pat, k, o).svg; notes.innerHTML = notesSVG(pat, k, o); if (o.onCue) o.onCue(noteOn(pat, k));
+      const side = k > .5 ? 1 : 0; if (side !== lastSide && ghost) { ghost.innerHTML = frameAt(pat, side ? 0 : 1, o).svg; lastSide = side; }
+    }
+    figAnim = requestAnimationFrame(step);
+  };
+  host.onclick = () => { paused = !paused; if (paused) pAt = performance.now(); else t0 += performance.now() - pAt; host.classList.toggle('paused', paused); };
+  figAnim = requestAnimationFrame(step);
+}
+function stopFigure() { if (figAnim) cancelAnimationFrame(figAnim); figAnim = null; }
+
+/* ---------------- form guides: what each move works and how to do it right ---------------- */
+/* the muscles, with the names an anatomy book uses */
+const MUSCLES = {
+  quads:['Quads', 'Quadriceps femoris', 'Straighten the knee. They drive you up out of a squat.'],
+  glutes:['Glutes', 'Gluteus maximus and medius', 'Open the hip and keep the knee tracking. The biggest muscle you own.'],
+  hams:['Hamstrings', 'Biceps femoris, semitendinosus, semimembranosus', 'Bend the knee and pull the hip open. They brake every sprint and kick.'],
+  adductors:['Adductors', 'Adductor magnus and longus', 'Pull the thighs together and help you out of a deep squat.'],
+  hipflex:['Hip flexors', 'Iliopsoas and rectus femoris', 'Lift the knee. Tight ones pull on your low back when you sit all day.'],
+  calves:['Calves', 'Gastrocnemius and soleus', 'Point the foot. They spring you off the ground.'],
+  tibs:['Shins', 'Tibialis anterior', 'Lift the toes and guard the knee. Strong tibs mean tougher shins.'],
+  abs:['Abs', 'Rectus abdominis and transversus abdominis', 'Brace the spine and pull the ribs to the hips.'],
+  obliques:['Obliques', 'Obliquus externus and internus', 'Twist and resist twisting. Power for punches and kicks.'],
+  lowback:['Low back', 'Erector spinae', 'Hold the spine straight under load.'],
+  lats:['Lats', 'Latissimus dorsi', 'Pull the arm down and back. They give the back its width.'],
+  upperback:['Upper back', 'Rhomboids and middle trapezius', 'Pull the shoulder blades together. Good posture lives here.'],
+  traps:['Traps', 'Trapezius (upper)', 'Lift and steady the shoulder blades and the neck.'],
+  chest:['Chest', 'Pectoralis major and minor', 'Push the arm forward and across the body.'],
+  delts:['Shoulders', 'Deltoideus (front and side)', 'Lift the arm forward and out to the side.'],
+  reardelts:['Rear shoulders', 'Deltoideus (rear) and rotator cuff', 'Pull the arm back and keep the shoulder joint healthy.'],
+  biceps:['Biceps', 'Biceps brachii and brachialis', 'Bend the elbow and turn the palm up.'],
+  triceps:['Triceps', 'Triceps brachii', 'Straighten the elbow. Two thirds of your upper arm.'],
+  forearms:['Forearms', 'Forearm flexors and extensors', 'Close the hand and hold the wrist steady. Your grip.'],
+  neck:['Neck', 'Sternocleidomastoid and splenius', 'Move and brace the head. A thick neck takes a hit better.'],
+};
+const mList = s => s ? s.split(' ').filter(Boolean) : [];
+/* pattern, muscles worked hardest, muscles that help, extra cues, mistakes, more */
+const F = (p, m, m2, c = [], x = [], more = {}) => Object.assign({p, m:mList(m), m2:mList(m2), c, x}, more);
+const PAIN = 'Sharp pain, numbness or a joint that catches means stop that lift today. Burning muscles are fine. Pain in a joint is not.';
+const FORM = {
+  /* ---- the big three for you: squat, bench, row ---- */
+  squat:F('squat', 'quads glutes', 'adductors lowback abs', [
+    'Bar sits on the meat of your upper back, below the bony knob at the base of your neck. Hands just outside your shoulders.',
+    'Feet a bit wider than your shoulders, toes out 15 to 30 degrees.',
+    'Break at the hips and knees together and keep the bar over the middle of your foot the whole way.',
+    'Drive up hard, chest and hips rising at the same speed.'],
+    ['Knees caving in on the way up.', 'Heels coming off the floor.', 'Chest dropping so the squat turns into a good morning.', 'Bouncing out of the bottom with a loose back.'],
+    {tall:'Long thighs push your hips back and your chest forward. That is your build, not bad form. Take a wider stance with your toes turned out more, and try small plates under your heels or squat shoes. Learn depth on a box squat at a height you own, and use goblet squats to open the hips.', alt:'goblet boxsquat fsquat legpress'}),
+  bench:F('bench', 'chest triceps', 'delts lats', [
+    'Eyes under the bar. Squeeze your shoulder blades together and down, and keep them pinned the whole set.',
+    'Small arch, feet flat and pushing into the floor so your whole body is tight.',
+    'Grip so your forearms point straight up at the bottom.',
+    'Lower to the low chest, touch, then press back up toward your face.'],
+    ['Elbows flared straight out to the sides.', 'Butt lifting off the bench.', 'Bouncing the bar off your chest.', 'Going heavy alone with no safety arms and no spotter.'],
+    {tall:'Long arms mean a longer press. A slightly wider grip and a solid arch shorten it. Tuck the elbows to about 45 to 70 degrees to save your shoulders, and set the safety arms just under chest height.', alt:'dbbench floorpress pushup incline'}),
+  row:F('rowbb', 'lats upperback', 'biceps reardelts lowback forearms', [
+    'Hinge until your chest is 30 to 45 degrees from the floor, knees soft.',
+    'Pull the bar to your belly button, elbows driving back past your body.',
+    'Squeeze your shoulder blades together at the top, then lower under control.',
+    'Brace your trunk like you are about to take a punch.'],
+    ['Standing up taller every rep to cheat the weight.', 'Rounding the low back.', 'Yanking the bar with your hips.'],
+    {tall:'A long torso puts more strain on your low back when you hinge. Start with Pendlay rows (the bar resets on the floor each rep) or chest-supported rows so your back rests while your lats work. Grip a little wider if your arms hit your thighs.', alt:'pendlay csrow sealrow dbrow'}),
+  deadlift:F('hinge', 'glutes hams lowback', 'quads traps forearms lats', [
+    'Bar over the middle of your foot, about an inch from your shins.',
+    'Grip just outside your legs, then pull the slack out of the bar before it leaves the floor.',
+    'Push the floor away and drag the bar up your legs.'],
+    ['Hips shooting up first so your back does all the work.', 'Bar drifting out in front of you.', 'Leaning way back at the top.', 'Jerking the bar off the floor.'],
+    {tall:'Long legs and arms put your hips higher than the textbook picture, which is fine. If the floor feels too far away, pull from blocks or use a trap bar while you build back.', alt:'trapdl rdl rackpull'}),
+  ohp:F('ohp', 'delts triceps', 'traps abs upperback', [
+    'Bar on your front shoulders, grip just outside them.',
+    'Squeeze your glutes and brace your abs so you stand like a pillar.',
+    'Pull your head back, press straight up, then push your head through once the bar passes your face.'],
+    ['Leaning back so it turns into a standing bench press.', 'Pressing the bar out in front of you.'],
+    {tall:'Long arms make the press travel farther. Keep reps clean and add weight in small jumps. Dumbbells and the landmine press are easier on the shoulders while you build back.', alt:'dbpress landmine pike'}),
+  rdl:F('rdl', 'hams glutes', 'lowback forearms', ['Start standing. Unlock the knees a little and keep them there.', 'Push your hips back like closing a car door with your butt.'],
+    ['Squatting the weight down.', 'Chasing the floor with a round back.'],
+    {tall:'Long hamstrings let you reach far. Stop where your back stops being flat, not where the plates touch the floor.', alt:'slrdl goodmorning bridge'}),
+  pullup:F('pullup', 'lats biceps', 'upperback forearms abs', ['Grip a bit wider than your shoulders.', 'Pull your elbows down into your back pockets.', 'Lower all the way to straight arms every rep.'],
+    ['Kicking and swinging for reps.', 'Half reps that stop with bent arms.'],
+    {tall:'Long arms mean a longer pull, so fewer reps at first is normal. Use a band or slow lowering from the top (negatives) and count only clean reps.', alt:'pulldown invrow chinup'}),
+
+  /* ---- legs ---- */
+  fsquat:F('fsquat', 'quads', 'glutes abs upperback', ['Bar rests on your front shoulders, fingertips just holding it.'], ['Elbows dropping so the bar rolls forward.'],
+    {tall:'Front squats keep a long torso more upright, so they often feel better than back squats for tall lifters.', alt:'goblet squat'}),
+  goblet:F('goblet', 'quads glutes', 'abs upperback adductors', ['Hold the weight against your chest like a big cup.', 'Push your knees out with your elbows at the bottom.'], ['Letting the weight pull you forward.'],
+    {tall:'The best squat to relearn depth. The weight in front lets long legs sit down between the hips.', alt:'bwsquat squat'}),
+  legpress:F('legpress', 'quads glutes', 'adductors', ['Feet shoulder width in the middle of the plate.'], ['Letting your low back peel off the pad at the bottom.', 'Slamming the knees straight.'], {alt:'squat hacksquat'}),
+  bss:F('bss', 'quads glutes', 'adductors hams', ['Back foot laces down on the bench.', 'Front foot far enough out that the knee stays over the foot.'], ['Pushing off the back foot.'],
+    {tall:'Long legs need a longer stance. Step out farther than feels normal.', alt:'lunge revlunge'}),
+  lunge:F('lunge', 'quads glutes', 'adductors hams', ['Long steps, tall chest.'], ['Front knee caving in.'], {alt:'revlunge bss'}),
+  stepup:F('stepup', 'quads glutes', 'hams calves', ['Whole foot on the box.'], ['Pushing off the bottom foot.'], {alt:'lunge bss'}),
+  legext:F('legext', 'quads', '', ['Knee lines up with the machine hinge.'], ['Swinging the weight up.'], {alt:'sissy squat'}),
+  bwsquat:F('bwsquat', 'quads glutes', 'adductors', ['Sit down between your heels.'], ['Heels lifting.'], {alt:'goblet'}),
+  wallsit:F('wallsit', 'quads', 'glutes', ['Back flat on the wall.'], ['Hands pushing on the thighs.'], {alt:'horse'}),
+  boxsquat:F('boxsquat', 'quads glutes', 'hams adductors lowback', ['Sit back onto the box, pause without relaxing, then drive up.', 'Start with a box that puts your thighs level with the floor.'], ['Crashing onto the box.', 'Rocking back to get up.'],
+    {tall:'The box teaches long legs where depth is and makes every rep the same. Lower the box as your hips loosen up.', alt:'squat goblet'}),
+  pausesquat:F('squat', 'quads glutes', 'adductors abs', ['Hold the bottom for two full seconds, stay tight, then drive.'], ['Relaxing in the pause.'],
+    {tall:'Pauses build strength in the hole, where long-legged lifters usually stall.', alt:'squat boxsquat'}),
+  hacksquat:F('squat', 'quads', 'glutes', ['Feet a little forward on the platform, back flat on the pad.'], ['Knees caving in.'], {eq:'', alt:'legpress squat'}),
+  cossack:F('deepsquat', 'adductors quads', 'glutes hams', ['Shift side to side into one deep knee, the other leg straight with toes up.'], ['Heel of the bent leg lifting.'], {alt:'goblet splits'}),
+  sissy:F('sissy', 'quads', 'abs', ['Hold something for balance. Rise onto your toes as your knees go forward.'], ['Bending at the hips.'], {alt:'legext revnordic'}),
+  jumpsquat:F('bwsquat', 'quads glutes', 'calves', ['Quarter squat, explode, land soft and quiet.'], ['Landing with stiff legs.'], {alt:'boxjump'}),
+  boxjump:F('stepup', 'quads glutes', 'calves', ['Jump up, land soft in a squat, step down.', 'Pick a box you clear easily.'], ['Jumping down every rep. It beats up your Achilles.'], {eq:'', alt:'jumpsquat'}),
+  revlunge:F('lunge', 'quads glutes', 'hams', ['Step back, drop the back knee, drive through the front heel.'], ['Front knee shooting past the toes with the heel up.'], {alt:'lunge bss'}),
+  horse:F('horse', 'quads adductors', 'glutes', ['Feet wide and parallel, sink until the thighs are near level.'], ['Knees caving in.'], {alt:'wallsit deepsquat'}),
+  revnordic:F('revnordic', 'quads', 'hipflex abs', ['Kneel tall, lean back in a straight line from knees to head, then come back.'], ['Folding at the hips.'], {alt:'sissy legext'}),
+
+  /* ---- hamstrings and glutes ---- */
+  hipthrust:F('thrust', 'glutes', 'hams', ['Upper back on the bench edge, chin tucked.'], ['Arching the low back at the top.'], {alt:'bridge'}),
+  legcurl:F('legcurl', 'hams', 'calves', ['Hips pressed into the pad.'], ['Lifting the hips to cheat.'], {alt:'nordic'}),
+  bridge:F('bridge', 'glutes', 'hams', ['Push through your heels.'], ['Arching the low back.'], {alt:'hipthrust'}),
+  nordic:F('nordic', 'hams', 'glutes', ['Use your hands to catch yourself and push back up.'], ['Bending at the hips to make it easier.'], {alt:'legcurl rdl'}),
+  kbswing:F('swing', 'glutes hams', 'lowback abs forearms', ['Hike the bell back between your legs, then snap your hips.', 'Arms are ropes. The hips do the lifting.'], ['Squatting the swing.', 'Lifting the bell with your arms.'], {alt:'rdl'}),
+  trapdl:F('trapdl', 'glutes quads hams', 'lowback traps forearms', ['Stand in the middle of the bar, handles in line with your ankles.', 'Push the floor away and stand tall.'], ['Hips shooting up first.'],
+    {tall:'The trap bar is the friendliest deadlift for long legs. Use the high handles at first if the low ones feel far away.', alt:'deadlift rackpull'}),
+  sumo:F('hinge', 'glutes adductors quads', 'hams lowback forearms', ['Wide stance, toes out, hands straight down inside the knees.', 'Spread the floor apart with your feet.'], ['Knees caving in.', 'Hips too high so it turns into a stiff-leg pull.'],
+    {tall:'Sumo shortens the pull for long legs. Many tall lifters pull more this way.', alt:'deadlift trapdl'}),
+  goodmorning:F('gm', 'hams lowback', 'glutes', ['Light weight. Hinge with a flat back until you feel a stretch.'], ['Rounding the back.', 'Going heavy too soon.'], {alt:'rdl'}),
+  slrdl:F('slrdl', 'hams glutes', 'abs', ['Hips stay square to the floor.'], ['Twisting the hip open.'], {alt:'rdl'}),
+
+  /* ---- calves and shins ---- */
+  calf:F('calf', 'calves', '', ['Pause at the bottom stretch, pause at the top.'], ['Bouncing.'], {alt:'scalf'}),
+  scalf:F('scalf', 'calves', '', ['Full stretch, full squeeze.'], ['Half reps.'], {alt:'calf'}),
+  tibraise:F('tib', 'tibs', '', ['Back on a wall, heels forward. Lift your toes as high as they go.'], ['Rocking your hips.'], {alt:'tibbar'}),
+  tibbar:F('tib', 'tibs', '', ['Start with a few pounds. Shins take months to get strong.'], ['Too much weight too soon.'], {alt:'tibraise'}),
+  shinroll:F('shinroll', 'tibs', '', ['Roll a smooth bottle or pin up and down the shin with light pressure.', 'Build up slowly over weeks. Bone grows stronger with steady, gentle loading (Wolff\'s law).'], ['Pounding the shins hard.', 'Training through bruises or sharp pain.'], {alt:'tibraise shinkick'}),
+  shinkick:F('kick', 'tibs hams', 'abs obliques', ['Light kicks on a soft bag first. Add power over months.'], ['Full power on a hard bag before your shins are ready.'], {alt:'kicks shinroll'}),
+
+  /* ---- chest ---- */
+  incline:F('incline', 'chest delts', 'triceps', ['Bench at 30 to 45 degrees.'], ['Bench too steep so it becomes a shoulder press.'], {alt:'inclinedb bench'}),
+  dbbench:F('bench', 'chest triceps', 'delts', ['Dumbbells let each shoulder find its own path.'], ['Clanking the bells together at the top.'], {eq:'db', alt:'bench pushup'}),
+  pushup:F('pushup', 'chest triceps', 'delts abs', ['Hands under the shoulders, body stiff from heel to head.'], ['Hips sagging.', 'Elbows flared straight out.'], {alt:'knuckle bench'}),
+  dips:F('dips', 'chest triceps', 'delts', ['Lean forward a little for chest, stay upright for triceps.'], ['Dropping so deep it hurts the front of the shoulder.'], {alt:'benchdip pushup'}),
+  fly:F('fly', 'chest', 'delts', ['Soft elbows, big hug.'], ['Going so deep the shoulders hurt.'], {alt:'dbbench'}),
+  knuckle:F('pushup', 'chest triceps', 'forearms', ['Fists on a mat, weight on the first two knuckles, wrists straight.'], ['Bent wrists.'], {alt:'pushup knuckleplank'}),
+  floorpress:F('floorpress', 'chest triceps', 'delts', ['Pause when the upper arms touch the floor.'], ['Bouncing the elbows off the floor.'],
+    {tall:'The floor stops long arms at a safe depth. A great way to bench again while the shoulders get used to load.', alt:'bench'}),
+  inclinedb:F('incline', 'chest delts', 'triceps', ['Press up and slightly in.'], ['Arching off the bench.'], {eq:'db', alt:'incline'}),
+  fingertip:F('pushup', 'chest forearms', 'triceps', ['Fingers spread and slightly bent. Start on your knees.'], ['Fingers collapsing flat.'], {alt:'pushup'}),
+  clappush:F('pushup', 'chest triceps', 'delts', ['Push hard enough to leave the floor, land with soft elbows.'], ['Landing on locked arms.'], {alt:'pushup'}),
+  declinepush:F('pushup', 'chest delts', 'triceps', ['Feet on a bench, body still in one straight line.'], ['Hips piking up.'], {alt:'pushup'}),
+  cgbench:F('bench', 'triceps chest', 'delts', ['Hands about shoulder width, elbows close.'], ['Hands so close the wrists bend.'], {alt:'bench skull'}),
+
+  /* ---- shoulders ---- */
+  dbpress:F('dbpress', 'delts triceps', 'traps', ['Press up and slightly in.'], ['Arching the low back.'], {alt:'ohp arnold'}),
+  lateral:F('lateral', 'delts', 'traps', ['Lead with the elbows, stop at shoulder height.'], ['Swinging the weights up.'], {alt:'facepull'}),
+  facepull:F('facepull', 'reardelts upperback', 'traps', ['Pull the rope to your forehead and spread it apart.'], ['Leaning back.'], {alt:'pullapart reardelt'}),
+  pike:F('pike', 'delts triceps', 'traps', ['Hips high, head goes in front of the hands.'], ['Dropping the hips into a push-up.'], {alt:'hspu dbpress'}),
+  arnold:F('dbpress', 'delts', 'triceps', ['Start palms facing you, turn them out as you press.'], ['Rushing the turn.'], {alt:'dbpress'}),
+  landmine:F('landmine', 'delts chest', 'triceps abs', ['Press up and forward along the bar\'s arc.'], ['Twisting the torso.'],
+    {tall:'Easy on the shoulders and a good first press after a long break.', alt:'ohp dbpress'}),
+  reardelt:F('ytw', 'reardelts upperback', 'traps', ['Light weights, slow, squeeze at the top.'], ['Swinging with the back.'], {alt:'facepull pullapart'}),
+  pullapart:F('pullapart', 'reardelts upperback', 'traps', ['Straight arms, pull the band to your chest.'], ['Shrugging up.'], {alt:'facepull'}),
+  hspu:F('hspu', 'delts triceps', 'traps abs', ['Against a wall. Learn pike push-ups first.', 'Hands a bit wider than shoulders, head comes down in front of them.'], ['Dropping onto your head.'], {alt:'pike'}),
+  ytw:F('ytw', 'reardelts upperback', 'traps', ['Thumbs up for the Y, thumbs up for the T, elbows bent for the W.'], ['Using momentum.'], {alt:'facepull'}),
+
+  /* ---- back ---- */
+  chinup:F('pullup', 'lats biceps', 'upperback forearms', ['Palms facing you, shoulder width.'], ['Half reps.'], {alt:'pullup pulldown'}),
+  pulldown:F('pulldown', 'lats', 'biceps upperback', ['Lean back a little, pull to the top of your chest.'], ['Pulling behind the neck.'], {alt:'pullup'}),
+  dbrow:F('dbrow', 'lats upperback', 'biceps reardelts', ['Pull the bell to your hip, not your chest.'], ['Twisting to lift it.'], {alt:'row csrow'}),
+  cablerow:F('cablerow', 'lats upperback', 'biceps', ['Sit tall, pull to your belly.'], ['Rocking back and forth.'], {alt:'row'}),
+  invrow:F('invrow', 'upperback lats', 'biceps abs', ['Lower the bar or bend your knees to make it easier.'], ['Hips sagging.'], {alt:'row pullup'}),
+  shrug:F('shrug', 'traps', 'forearms', ['Straight up to the ears, hold, straight down.'], ['Rolling the shoulders.'], {alt:'farmer'}),
+  backext:F('backext', 'lowback glutes', 'hams', ['Pad just below the hip bones.'], ['Swinging up past straight.'], {alt:'goodmorning'}),
+  pendlay:F('pendlay', 'lats upperback', 'lowback hams biceps', ['Back near flat to the floor. Every rep starts from a dead stop on the floor.'], ['Standing up as you pull.'],
+    {tall:'The best barbell row for a long back: the bar resets each rep, so your low back gets a breather.', alt:'row csrow'}),
+  csrow:F('csrow', 'lats upperback', 'biceps reardelts', ['Chest stays on the pad the whole set.'], ['Lifting the chest to cheat.'],
+    {tall:'Takes your low back out of it completely. Great while you build back.', alt:'row sealrow'}),
+  sealrow:F('sealrow', 'lats upperback', 'biceps reardelts', ['Lie on a high bench, pull the bar up to the bench.'], ['Kicking the legs.'], {alt:'csrow'}),
+  tbarrow:F('rowbb', 'lats upperback', 'biceps lowback', ['Chest up, pull the handle to your chest.'], ['Rounding the back.'], {alt:'row'}),
+  rackpull:F('rack', 'traps upperback glutes', 'lowback forearms', ['Bar starts just below the knee in a rack.'], ['Leaning back at the top.'], {alt:'deadlift'}),
+  muscleup:F('muscleup', 'lats chest triceps', 'biceps abs', ['Pull high and fast to your belly, then roll over the bar.', 'Build strict pull-ups and dips first.'], ['Kipping with a bent body before you are ready.'], {alt:'pullup dips'}),
+  ropeclimb:F('ropeclimb', 'lats biceps forearms', 'abs', ['Pinch the rope between your feet to stand up on it.'], ['Arms only.'], {alt:'pullup towelhang'}),
+
+  /* ---- arms ---- */
+  curl:F('curl', 'biceps', 'forearms', ['Elbows pinned at your sides.'], [], {alt:'hammer preacher'}),
+  hammer:F('curl', 'biceps forearms', '', ['Thumbs up the whole time.'], ['Swinging.'], {alt:'curl zottman'}),
+  pushdown:F('pushdown', 'triceps', '', ['Elbows pinned, squeeze at the bottom.'], ['Leaning over the bar.'], {alt:'skull'}),
+  skull:F('skull', 'triceps', '', ['Lower behind your forehead, elbows pointing up.'], ['Elbows flaring out.'], {alt:'pushdown ohtri'}),
+  preacher:F('preacher', 'biceps', 'forearms', ['Armpits snug on the pad.'], ['Dropping fast at the bottom. It strains the elbow.'], {alt:'curl'}),
+  ohtri:F('ohtri', 'triceps', '', ['Elbows point up and stay close to your head.'], ['Arching the low back.'], {alt:'skull'}),
+  benchdip:F('benchdip', 'triceps', 'chest delts', ['Hands on the bench edge, butt close to it.'], ['Going so low the shoulders hurt.'], {alt:'dips'}),
+  zottman:F('curl', 'biceps forearms', '', ['Curl palms up, turn palms down at the top, lower slowly.'], ['Rushing the way down.'], {alt:'hammer'}),
+
+  /* ---- grip ---- */
+  hang:F('hang', 'forearms', 'lats', ['Active shoulders: pull them slightly down from your ears.'], [], {alt:'towelhang'}),
+  hangboard:F('hang', 'forearms', 'lats', ['Big edges first. Fingers and tendons need months.'], ['Small edges too soon.'], {alt:'hang'}),
+  farmer:F('carry', 'forearms traps', 'abs glutes', [], ['Leaning to one side.'], {eq:'db', alt:'suitcase'}),
+  wristcurl:F('wrist', 'forearms', '', ['Forearms on your thighs, let the bar roll to your fingers.'], [], {alt:'rwrist wristroller'}),
+  rwrist:F('wrist', 'forearms', '', ['Light weight. The back of the forearm is weaker.'], [], {alt:'wristcurl'}),
+  pinch:F('carry', 'forearms', '', ['Pinch two smooth plates together, fingers on one side, thumb on the other.'], [], {eq:'db', alt:'farmer'}),
+  wristroller:F('rollerwr', 'forearms', 'delts', ['Roll the weight up, then down slowly. Both directions.'], ['Shrugging.'], {alt:'wristcurl'}),
+  ricebucket:F('bucket', 'forearms', '', ['Open, close, twist and grab in a bucket of rice.'], [], {alt:'gripper'}),
+  gripper:F('grip', 'forearms', '', ['Full close, hold a second.'], [], {alt:'ricebucket'}),
+  towelhang:F('hang', 'forearms lats', '', ['Towel over the bar, grab each end.'], [], {alt:'hang ropeclimb'}),
+  knuckleplank:F('fistplank', 'forearms abs', 'chest', ['On a mat or carpet first. Build time before you go to a harder floor.'], ['Bent wrists.', 'Rushing to hard surfaces.'], {alt:'knuckle plank'}),
+
+  /* ---- core ---- */
+  plank:F('plank', 'abs', 'glutes delts', [], ['Hips sagging or piking.'], {alt:'hollow deadbug'}),
+  sideplank:F('plank2', 'obliques', 'glutes', ['Body in one line from head to feet.'], ['Hips dropping.'], {alt:'copenhagen'}),
+  hlr:F('hlr', 'abs hipflex', 'forearms', ['Curl the pelvis up, not just the legs.'], ['Swinging.'], {alt:'lsit vup'}),
+  abwheel:F('abwheel', 'abs', 'lats', ['Start from your knees and only roll as far as you control.'], ['Low back sagging.'], {alt:'plank'}),
+  crunch:F('crunch', 'abs', '', [], ['Yanking on your neck.'], {alt:'deadbug'}),
+  twist:F('twist', 'obliques', 'abs', ['Turn the ribs, not just the arms.'], [], {alt:'woodchop'}),
+  lsit:F('lsit', 'abs hipflex', 'triceps', ['Tuck the knees first.'], [], {alt:'hlr'}),
+  hollow:F('hollow', 'abs', 'hipflex', ['Low back glued to the floor.'], ['Back peeling up.'], {alt:'deadbug'}),
+  deadbug:F('deadbug', 'abs', 'hipflex', ['Opposite arm and leg, slow.'], [], {alt:'hollow'}),
+  climbers:F('climbers', 'abs hipflex', 'delts', [], ['Hips bouncing high.'], {alt:'plank'}),
+  pallof:F('pallof', 'obliques abs', '', ['Stand side-on to the band, press straight out and do not let it turn you.'], [], {alt:'suitcase'}),
+  copenhagen:F('plank2', 'adductors obliques', '', ['Top leg on a bench, start with the knee on it.'], [], {alt:'sideplank'}),
+  dragonflag:F('dragonflag', 'abs', 'lats', ['Grip behind your head, lower as one stiff piece.'], ['Bending at the hips.'], {alt:'hollow abwheel'}),
+  getup:F('getup', 'delts abs', 'glutes obliques', ['Learn it with a shoe balanced on your fist before using a weight.'], ['Looking away from the weight.'], {eq:'db1', alt:'suitcase'}),
+  suitcase:F('carry', 'obliques forearms', 'abs', ['One heavy bell, walk tall without leaning.'], ['Leaning to the side.'], {eq:'db1', alt:'farmer'}),
+  vup:F('vup', 'abs hipflex', '', ['Reach for your toes at the top.'], ['Flopping down.'], {alt:'hollow'}),
+  woodchop:F('chop', 'obliques', 'delts abs', ['Turn through the hips and chest together.'], ['Pulling with only the arms.'], {alt:'pallof'}),
+
+  /* ---- neck ---- */
+  neckcurl:F('necklie', 'neck', '', ['Lie face up, head off the bench. Bring the chin to the chest slowly.', 'Start with no weight. Add a folded towel and small plate over weeks.'], ['Jerking the head.', 'Going heavy fast.'], {alt:'neckext neckside'}),
+  neckext:F('neckext', 'neck traps', '', ['Lie face down, head off the bench, lift the head up slowly.'], ['Cranking the head far back.'], {alt:'neckcurl'}),
+  neckside:F('neckside', 'neck', 'traps', ['Ear toward the shoulder, slow and short.'], ['Twisting.'], {alt:'neckcurl'}),
+  neckharness:F('harness', 'neck traps', '', ['Very light at first. Small range, slow, no jerks.'], ['Heavy weight before months of light work.'], {alt:'neckext'}),
+
+  /* ---- cardio and fighting ---- */
+  run:F('run', 'quads hams calves', 'glutes', ['Easy pace you can talk at for most runs.'], ['Overstriding with a hard heel strike.'], {alt:'walk bike'}),
+  walk:F('walk', 'calves quads', 'glutes', [], [], {alt:'hike'}),
+  bike:F('bike', 'quads', 'calves hams', ['Seat high enough that the knee is only slightly bent at the bottom.'], [], {alt:'airbike'}),
+  rower:F('rowerg', 'lats quads', 'hams biceps', ['Legs, then back, then arms. Reverse on the way back.'], ['Pulling with the arms first.'], {alt:'bike'}),
+  rope:F('rope', 'calves', 'delts', ['Small hops on the balls of your feet.'], [], {alt:'run'}),
+  stairs:F('stepup', 'quads glutes', 'calves', ['Stand tall, light hands on the rails.'], ['Leaning on the rails.'], {eq:'', alt:'stepup'}),
+  swim:F('swim', 'lats delts', 'abs', [], [], {alt:'rower'}),
+  climb:F('hang', 'forearms lats', 'abs biceps', ['Use your legs. Arms tire long before the legs.'], [], {alt:'ropeclimb'}),
+  bag:F('fight', 'delts obliques', 'calves abs', ['Turn the hip and the back foot into every punch.', 'Wrap your hands.'], ['Dropping the hands after a punch.'], {alt:'shadow padwork'}),
+  shadow:F('fight', 'delts obliques', 'calves', ['Hands up, chin down, move between punches.'], [], {alt:'bag'}),
+  burpee:F('burpee', 'chest quads', 'abs delts', [], ['Sagging in the push-up.'], {alt:'climbers'}),
+  sprint:F('run', 'hams glutes quads', 'calves', ['Warm up well first. Short sprints, full rest.'], ['Sprinting cold.'], {alt:'sled'}),
+  sled:F('sled', 'quads glutes', 'calves abs', ['Low angle, drive with short powerful steps.'], ['Standing up tall.'], {alt:'sprint'}),
+  sledge:F('sledge', 'obliques lats', 'forearms delts abs', ['Slide the top hand down as you swing. Switch sides.'], ['Swinging with only the arms.'], {eq:'hammer', alt:'woodchop'}),
+  kicks:F('kick', 'glutes hipflex obliques', 'hams calves', ['Turn the standing foot and hip over.'], ['Leaning back too far.'], {alt:'shinkick'}),
+  padwork:F('fight', 'delts obliques', 'calves', ['Snap the punch back to your face.'], [], {alt:'bag'}),
+  sparring:F('fight', 'delts obliques', 'calves abs', ['Gloves, mouth guard and a partner you trust. Go light.'], [], {alt:'shadow'}),
+  kata:F('fight', 'obliques quads', 'delts', ['Sharp stances, full breaths, every move on purpose.'], [], {alt:'shadow horse'}),
+  battlerope:F('battle', 'delts', 'abs forearms', [], ['Standing up tall.'], {alt:'rope'}),
+  airbike:F('bike', 'quads delts', 'calves', [], [], {alt:'bike'}),
+  hike:F('walk', 'quads glutes', 'calves', [], [], {alt:'walk'}),
+
+  /* ---- mobility ---- */
+  deepsquat:F('deepsquat', 'adductors glutes', 'calves', ['Hold something if you need to. Breathe and let the hips drop.'], [], {tall:'Long femurs fight this one. Heels on a small plate is fine at first.', alt:'goblet anklerock'}),
+  couch:F('couch', 'hipflex quads', '', ['Back knee near the wall, shin up it. Squeeze the glute on that side.'], ['Arching the low back.'], {tall:'Tall lifters with desk or kitchen hours usually have tight hip flexors. This one pays off in the squat.', alt:'pigeon'}),
+  pigeon:F('pigeon', 'glutes', 'hipflex', [], ['Twisting the hips.'], {alt:'ninety'}),
+  hipair:F('airplane', 'glutes', 'adductors abs', ['Hold a wall, open and close the hip slowly.'], [], {alt:'ninety'}),
+  thoracic:F('roller', 'upperback', 'lats', ['Roller under the mid back, hands behind your head.'], ['Rolling the low back.'], {tall:'A long spine often stiffens in the middle. This helps the bar sit right in the squat.', alt:'catcow'}),
+  anklerock:F('ankle', 'calves', 'tibs', ['Heel stays down as the knee travels past the toes.'], [], {tall:'More ankle bend lets long legs squat more upright.', alt:'deepsquat'}),
+  splits:F('splits', 'adductors hams', '', ['Ease in. Never bounce.'], [], {alt:'cossack'}),
+  dislocates:F('dislocate', 'reardelts delts', 'upperback', ['Wide grip on a band or stick, arms straight over and back.'], ['Grip too narrow.'], {alt:'pullapart'}),
+  ninety:F('ninety', 'glutes adductors', 'hipflex', ['Switch the knees side to side with a tall chest.'], [], {alt:'pigeon'}),
+  catcow:F('catcow', 'lowback abs', 'upperback', ['Breathe in as you arch, out as you round.'], [], {alt:'thoracic'}),
+};
+/* exercises you add yourself get a guide from their muscle group */
+const GROUP_FORM = {quads:['bwsquat', 'quads glutes'], hams:['rdl', 'hams glutes', 'lowback'], calves:['calf', 'calves'], chest:['pushup', 'chest', 'triceps delts'],
+  back:['dbrow', 'lats upperback', 'biceps'], shoulders:['dbpress', 'delts', 'triceps'], arms:['curl', 'biceps triceps', 'forearms'], grip:['grip', 'forearms'],
+  core:['plank', 'abs obliques'], cardio:['run', 'quads hams', 'calves'], neck:['necklie', 'neck', 'traps'], tibs:['tib', 'tibs'], mob:['deepsquat', 'glutes adductors', 'hams']};
+function formOf(id) {
+  if (FORM[id]) return FORM[id];
+  const e = exById(id), g = GROUP_FORM[e.g] || GROUP_FORM.core;
+  return F(g[0], g[1], g[2] || '', [], [], {eq:''});
+}
+
+/* a front and back body with the worked muscles lit up */
+const MAP_FRONT = {neck:['M46,23l2,8l2,-8zM54,23l-2,8l-2,-8z'], traps:['M44,30l-8,4l9,0zM56,30l8,4l-9,0z'], delts:['E32,38,6,6', 'E68,38,6,6'],
+  chest:['M37,36Q49,33 49,38L49,50Q42,54 36,47Z', 'M63,36Q51,33 51,38L51,50Q58,54 64,47Z'], biceps:['E28,51,4,10', 'E72,51,4,10'], forearms:['E25,79,3.6,12', 'E75,79,3.6,12'],
+  abs:['M45,54h10v30q-5,5 -10,0Z'], obliques:['M38,55l6,-1l0,28l-5,-4Z', 'M62,55l-6,-1l0,28l5,-4Z'], hipflex:['E44,92,3.5,4', 'E56,92,3.5,4'],
+  quads:['E43,117,6,19', 'E57,117,6,19'], adductors:['E48.6,110,2.2,12', 'E51.4,110,2.2,12'], tibs:['E44,160,2.4,15', 'E56,160,2.4,15']};
+const MAP_BACK = {neck:['M147,22h6v8h-6z'], upperback:['E143,45,5,8', 'E157,45,5,8'], traps:['M150,25L138,34L150,54L162,34Z'], reardelts:['E132,38,5.5,5.5', 'E168,38,5.5,5.5'],
+  lats:['M139,46Q133,62 142,76L148,74L148,54Z', 'M161,46Q167,62 158,76L152,74L152,54Z'], lowback:['M145.5,60h3.5v28h-3.5zM151,60h3.5v28h-3.5z'], triceps:['E128,51,4,10', 'E172,51,4,10'],
+  forearms:['E125,79,3.6,12', 'E175,79,3.6,12'], glutes:['E144,98,7,8', 'E156,98,7,8'], hams:['E143.5,123,5.5,16', 'E156.5,123,5.5,16'], calves:['E143.5,158,4.6,12', 'E156.5,158,4.6,12']};
+function mapShape(d, cls, m) {
+  if (d[0] === 'E') { const [cx, cy, rx, ry] = d.slice(1).split(',').map(Number); return `<ellipse class="${cls}" data-m="${m}" cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"/>`; }
+  return `<path class="${cls}" data-m="${m}" d="${d}"/>`;
+}
+function silhouette(cx) {
+  return `<g class="mm-b"><circle cx="${cx}" cy="14" r="8.5"/><path d="M${cx - 5},21h10v10h-10z"/><path d="M${cx - 17},32Q${cx},28 ${cx + 17},32L${cx + 13},90Q${cx},96 ${cx - 13},90Z"/>
+    <path d="M${cx - 18},33Q${cx - 25},36 ${cx - 25},48L${cx - 28},96L${cx - 21},97L${cx - 19},62L${cx - 14},40Z"/><path d="M${cx + 18},33Q${cx + 25},36 ${cx + 25},48L${cx + 28},96L${cx + 21},97L${cx + 19},62L${cx + 14},40Z"/>
+    <path d="M${cx - 13},88L${cx - 1},92L${cx - 2},140L${cx - 4},190L${cx - 11},190L${cx - 12},140Z"/><path d="M${cx + 13},88L${cx + 1},92L${cx + 2},140L${cx + 4},190L${cx + 11},190L${cx + 12},140Z"/></g>`;
+}
+function muscleMap(m, m2) {
+  const heat = k => m.includes(k) ? 'mm-r hot' : m2.includes(k) ? 'mm-r warm' : 'mm-r';
+  const draw = M => Object.entries(M).map(([k, ds]) => ds.map(d => mapShape(d, heat(k), k)).join('')).join('');
+  return `<svg class="mmap" viewBox="10 0 180 204" role="img" aria-label="Muscles worked">${silhouette(50)}${silhouette(150)}${draw(MAP_FRONT)}${draw(MAP_BACK)}
+    <text x="50" y="201" text-anchor="middle">FRONT</text><text x="150" y="201" text-anchor="middle">BACK</text></svg>`;
+}
+
+/* coming back: where to start, from the old best you entered (worked out on this phone, never stored anywhere else) */
+function comebackLine(e) {
+  if (e.type !== 'w' || !e.bar) return '';
+  const o = S.old[e.id];
+  if (!o || !o.w) return `<div class="tip"><b>🔁 Coming back</b><p>Start with a weight you could lift for 10 easy reps. Do 3 sets of 5 to 8 and stop two or three reps before you would fail. Add a little each week the reps look clean.</p></div>`;
+  const kg = U() === 'kg', step = kg ? 2.5 : 5, bar = kg ? 20 : 45;
+  const max = (+o.r || 1) <= 1 ? +o.w : e1rm(o), start = Math.max(bar, Math.round(max * .5 / step) * step);
+  return `<div class="tip"><b>🔁 Coming back</b><p>Your old best: ${esc(setText(e, o))}. Start around <b>${nice(start)} ${esc(U())}</b> for 3 sets of 5 to 8, stopping two or three reps before you would fail. Add ${step} ${esc(U())} each week the reps look clean. Muscle remembers. It comes back faster than it was built.</p></div>`;
+}
+
+function formSheet(id) {
+  const e = exById(id), Fm = formOf(id), pat = PATTERNS[Fm.p] || PATTERNS.squat;
+  const notes = pat.notes || [];
+  const o = {m:Fm.m, m2:Fm.m2, eq:Fm.eq};
+  const chip = k => MUSCLES[k] ? `<button type="button" class="mchip${Fm.m.includes(k) ? ' hot' : ''}" data-mus="${k}">${esc(MUSCLES[k][0])}</button>` : '';
+  const alts = mList(Fm.alt).filter(a => a !== id && EXB.some(x => x.id === a));
+  const sh = openSheet(`<h2>🎯 ${esc(e.name)}</h2><p class="muted">${Fm.m.map(k => MUSCLES[k] ? esc(MUSCLES[k][0]) : '').filter(Boolean).join(' · ')}</p>
+    <div class="figbox" id="figHost" aria-label="Tap to pause"></div>
+    <p class="fig-hint muted">${pat.still ? 'Hold this position.' : 'Tap the drawing to pause. The faint figure is the other end of the move.'}</p>
+    ${notes.length ? `<ol class="cues">${notes.map((n, i) => `<li data-n="${i}"><span class="cn">${i + 1}</span>${esc(n.t)}</li>`).join('')}</ol>` : ''}
+    ${Fm.c.length ? `<ul class="cues more">${Fm.c.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
+    ${pat.bad || Fm.x.length ? `<div class="avoid"><b>✗ Don't</b>${pat.bad ? `<div class="avoid-fig">${badSVG(Fm.p, o)}<span>${esc(pat.bad.t)}</span></div>` : ''}${Fm.x.length ? `<ul>${Fm.x.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>` : ''}
+    ${Fm.tall ? `<div class="tip tall"><b>📏 Built tall</b><p>${esc(Fm.tall)}</p></div>` : ''}
+    ${comebackLine(e)}
+    <div class="lbl">What it works</div>
+    <div class="mapwrap">${muscleMap(Fm.m, Fm.m2)}</div>
+    <div class="mchips">${Fm.m.map(chip).join('')}${Fm.m2.map(chip).join('')}</div>
+    <div class="mus-info" id="musInfo">${Fm.m[0] && MUSCLES[Fm.m[0]] ? musInfo(Fm.m[0]) : ''}</div>
+    ${alts.length ? `<div class="lbl">Easier or swap-in options</div><div class="mchips">${alts.map(a => `<button type="button" class="mchip alt" data-alt="${a}">${esc(exById(a).name)}</button>`).join('')}</div>` : ''}
+    <p class="pain muted">⚠️ ${esc(PAIN)}</p>
+    <button type="button" class="btn ghost" data-a="hist">📈 History and records</button>`, {onClose:stopFigure, cls:'form'});
+  const host = $('#figHost', sh);
+  const lis = $$('.cues li[data-n]', sh);
+  playFigure(host, Fm.p, Object.assign({}, o, {onCue:on => lis.forEach((li, i) => li.classList.toggle('on', !!on[i]))}));
+  if (pat.still || calm()) lis.forEach(li => li.classList.add('on'));
+  sh.onclick = async ev => {
+    const b = ev.target.closest('[data-mus],[data-alt],[data-a]'); if (!b) return;
+    if (b.dataset.mus) { $('#musInfo', sh).innerHTML = musInfo(b.dataset.mus); $$('.mchip', sh).forEach(c => c.classList.toggle('sel', c === b)); return; }
+    if (b.dataset.alt) { stopFigure(); formSheet(b.dataset.alt); return; }
+    if (b.dataset.a === 'hist') { stopFigure(); exHistory(id); }
+  };
+}
+const musInfo = k => `<b>${esc(MUSCLES[k][0])}</b> <i>${esc(MUSCLES[k][1])}</i><br>${esc(MUSCLES[k][2])}`;
+
 // tiny hook for tests
 window.__forge = {get S() { return S; }, set S(v) { S = v; }, normalize, parsePlan, matchEx, score, e1rm, bestScore, bestSet, histFor, levelOf, xpFor, weekStreak, bestWeekStreak, weekCount,
   credits, statLevel, evaluate, goalProgress, coachLines, startWorkout, finishWorkout, checkSet, addExercise, curPlan, nextDay, suggest, plateText, logWeight, today, addDays, weekOf,
-  renderAll, setView, finishSetup, draftSetup, exById, STARTERS, PLAN_PROMPT, planToText, lineChart, VERSION};
+  renderAll, setView, finishSetup, draftSetup, exById, STARTERS, PLAN_PROMPT, planToText, lineChart, VERSION,
+  EXB, FORM, formOf, PATTERNS, figureSVG, badSVG, muscleMap, formSheet, comebackLine, THEMES, VOICES, voice, say, labNote, themeSheet, voiceSheet, applyLook, MUSCLES};
 })();

@@ -4,10 +4,14 @@ A private phone app for getting back into training and keeping it going: log wor
 
 - **Today:** your level, this week's workouts, the next day of your plan with what you did last time, and a nudge when a part of you you're building falls behind.
 - **Live workouts:** tick sets as you go, with last time and your best shown for each exercise, a rest timer that starts by itself, plate math for barbell lifts, and a "try 10 lb more" suggestion when you hit every rep last time.
-- **Plans:** five starter plans (Comeback, Legs catch-up, Climber strength, No gym needed, Fighter conditioning), your own plans, and **paste a plan** from any chat or note.
+- **Plans:** seven starter plans (Comeback, Legs catch-up, Climber strength, No gym needed, Fighter conditioning, Iron body, Long-limb mobility), your own plans, and **paste a plan** from any chat or note.
 - **Progress:** weight and body measurements with charts and a goal line, strength charts per lift, a balance view of which parts you've trained, and progress photos with a then-and-now slider.
 - **Wins:** XP and levels, a level for each part (legs, back, chest, shoulders, arms, grip, core, engine), week streaks, goals, a 12-week calendar and badges.
 - **Old bests:** enter what you used to lift. Forge throws a party when you match it.
+- **Form guides (1.1):** every one of the 160 exercises has an animated drawing with numbered cues, a "don't do this" picture where it matters, a front and back muscle map with the anatomy names, swap-in options, tips for tall, long-limbed lifters and a comeback starting weight worked out from your old best on the phone. Tap 🎯 on any exercise.
+- **Looks (1.1):** nine looks, each with a day and night side: Ember, Steel, Jungle, Dusk, plus Anatomy, X-ray, Dojo, Iron and Lab with their own backdrop art and heading type.
+- **Coach voice (1.1):** Warm, Drill (the default) or Raw, which swears. Plus a daily Lab note on the science of training.
+- **Armor (1.1):** neck, shin and knuckle conditioning get their own stat, with an Iron body plan and a Long-limb mobility plan.
 
 ## Pasting a plan
 
