@@ -26,7 +26,7 @@ const DAY = 864e5;
 (async () => {
   await sleep(300);
   const A = w.__forge, $ = s => w.document.querySelector(s), $$ = s => [...w.document.querySelectorAll(s)];
-  t('loads', A && A.VERSION === '1.1.0');
+  t('loads', A && A.VERSION === '1.2.0');
   /* an old 1.0 save: workouts, old bests and settings without the new fields */
   const old = A.normalize({v:1, setup:true, profile:{name:'Sam', unit:'lb', target:3, focus:['legs']}, settings:{sound:true, motion:'full', theme:'steel', mode:'auto', simple:false, rest:90, lock:null},
     workouts:[{id:'w1', d:A.today(), start:Date.now() - 36e5, end:Date.now(), name:'Legs', items:[{ex:'squat', sets:[{w:135, r:5, done:true}]}]}], old:{squat:{w:345, r:1}, bench:{w:200, r:1}}});
@@ -41,6 +41,11 @@ const DAY = 864e5;
   const nan = [];
   for (const e of A.EXB) { const f = A.formOf(e.id); for (const k of [0, .5, 1]) { const s = A.figureSVG(f.p, {m:f.m, m2:f.m2, eq:f.eq}, k); if (/NaN|undefined/.test(s)) nan.push(e.id + '@' + k); } if (A.badSVG(f.p, {}) .includes('NaN')) nan.push(e.id + ' bad'); }
   t('drawings have no NaN', nan.length === 0); if (nan.length) console.log(nan.slice(0, 10));
+  const mm = A.muscleMap(['chest'], ['triceps']); const miss = Object.keys(A.MUSCLES).filter(k => !mm.includes('data-m="' + k + '"'));
+  t('muscle chart draws every muscle', miss.length === 0 && !/NaN/.test(mm)); if (miss.length) console.log(miss);
+  t('muscle chart lights worked muscles', /class="mu hot" data-m="chest"/.test(mm) && /class="mu warm" data-m="triceps"/.test(mm));
+  const fronts = Object.keys(A.PATTERNS).filter(k => A.PATTERNS[k].front);
+  t('front-view moves draw a body', fronts.length >= 8 && fronts.every(k => (A.figureSVG(k, {m:['delts']}, 1).match(/class="sk"/g) || []).length > 10));
   const badMus = A.EXB.filter(e => { const f = A.formOf(e.id); return !f.m.length || [...f.m, ...f.m2].some(m => !A.MUSCLES[m]); }).map(e => e.id);
   t('muscles named', badMus.length === 0); if (badMus.length) console.log('muscles', badMus);
   const badAlt = A.EXB.filter(e => (A.formOf(e.id).alt || '').split(' ').filter(Boolean).some(a => !A.EXB.some(x => x.id === a))).map(e => e.id);

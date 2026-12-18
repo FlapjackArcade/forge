@@ -2,7 +2,7 @@
    weight, progress photos and records. Everything lives only on this phone. */
 (() => {
 'use strict';
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const STORE_KEY = 'forge-state';
 const DB_NAME = 'forge-app';
 
@@ -2026,458 +2026,880 @@ let hiddenAt = 0;
   setInterval(() => { if (document.visibilityState === 'visible' && !sheetOpen && !liveOpen) renderHeader(); }, 120000);
 })();
 
-
-/* ---------------- the form figure: a side-view lifter drawn from joints ---------------- */
-/* Angles are degrees with 0 = facing right and 90 = straight up. The figure is built long in the legs and arms on purpose. */
-const LEN = {t:54, neck:6, head:9.5, th:50, sh:44, ua:31, fa:28};
-const FLOOR = 184;
+/* ---------------- the form figure: a side-view lifter built from real body proportions ---------------- */
+/* Units are about a centimetre, for a lifter about 188 cm tall with long legs. Angles are degrees, 0 = to the right, 90 = straight up.
+   The figure always faces right: lying on the back means head to the left, lying face down means head to the right.
+   Knees and elbows only ever bend the way a real joint bends. Standing lifts are balanced so the weight sits over the middle of the foot. */
+const FLOOR = 184, ANK_H = 8;
+const LEN = {sh:46, th:47, tr:52, ua:34, fa:27, gr:6, nk:4, hd:15};
+const MID_X = 108, ANK = [101, FLOOR - ANK_H];
+const PLATE_R = 22.5, BENCH_TOP = FLOOR - 44;
 const rad = d => d * Math.PI / 180;
 const vec = (a, l) => [Math.cos(rad(a)) * l, -Math.sin(rad(a)) * l];
 const add = (p, q) => [p[0] + q[0], p[1] + q[1]];
 const sub2 = (p, q) => [p[0] - q[0], p[1] - q[1]];
+const mul = (p, k) => [p[0] * k, p[1] * k];
 const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+const nrm = p => { const L = Math.hypot(p[0], p[1]) || 1; return [p[0] / L, p[1] / L]; };
+const dot = (p, q) => p[0] * q[0] + p[1] * q[1];
 const angOf = (p, q) => Math.atan2(-(q[1] - p[1]), q[0] - p[0]) * 180 / Math.PI;
-/* two-bone reach: root to target, bending toward f (forward), b (back), u (up) or d (down) */
-function ik(root, tgt, l1, l2, bend) {
-  let d = dist(root, tgt); const maxd = (l1 + l2) * .999, mind = Math.abs(l1 - l2) + .01;
+/* the front of a limb and the front of the trunk, from the direction the bone runs (the figure faces right) */
+const limbAnt = d => [d[1], -d[0]];
+const trunkAnt = d => [-d[1], d[0]];
+/* two-bone reach that only bends a joint the way it really bends: elbows flex to the front of the arm (+1), knees to the back of the thigh (-1) */
+function reach(root, tgt, l1, l2, flex) {
+  const d = clamp(dist(root, tgt), Math.abs(l1 - l2) + .01, (l1 + l2) * .9995);
   const base = Math.atan2(tgt[1] - root[1], tgt[0] - root[0]);
-  d = clamp(d, mind, maxd);
   const a = Math.acos(clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1));
-  const c1 = [root[0] + Math.cos(base + a) * l1, root[1] + Math.sin(base + a) * l1], c2 = [root[0] + Math.cos(base - a) * l1, root[1] + Math.sin(base - a) * l1];
-  const score = p => bend === 'b' ? -p[0] : bend === 'u' ? -p[1] : bend === 'd' ? p[1] : p[0];
-  const mid = score(c1) >= score(c2) ? c1 : c2;
-  const end = add(mid, vec(angOf(mid, tgt), l2));
-  return [mid, end];
+  let best = null;
+  [1, -1].forEach(s => {
+    const m = [root[0] + Math.cos(base + s * a) * l1, root[1] + Math.sin(base + s * a) * l1];
+    const sc = dot(nrm(sub2(tgt, m)), limbAnt(nrm(sub2(m, root)))) * flex;
+    if (!best || sc > best.sc + 1e-9) best = {m, sc};
+  });
+  return [best.m, add(best.m, mul(nrm(sub2(tgt, best.m)), l2))];
 }
-/* a pose to joints */
+/* a pose to joint positions */
 function joints(P) {
-  const J = {}, hip = P.hip || [100, 86];
-  J.hip = hip;
-  const t = P.t ?? 90;
-  const tc = P.tc || 0;
-  J.sho = add(hip, vec(t, LEN.t));
-  const hd = P.hd ?? t;
-  J.neck = add(J.sho, vec(hd, LEN.neck));
-  J.head = add(J.sho, vec(hd, LEN.neck + LEN.head));
-  J.hd = hd; J.t = t; J.tc = tc;
-  const kneeAnk = (ftT, kd, th, sh) => {
-    if (ftT) return ik(hip, ftT, LEN.th, LEN.sh, kd || 'f');
-    const k = add(hip, vec(th ?? -90, LEN.th)); return [k, add(k, vec(sh ?? (th ?? -90), LEN.sh))];
+  const J = {}, t = P.t ?? 90;
+  J.hip = P.hip; J.t = t; J.tc = P.tc || 0;
+  J.sho = add(J.hip, vec(t, LEN.tr));
+  J.hd = P.hd ?? t;
+  J.neck = add(J.sho, vec(t, LEN.nk));
+  J.head = add(J.neck, vec(J.hd, LEN.hd));
+  const leg = (ft, th, sh) => {
+    if (ft) return reach(J.hip, ft, LEN.th, LEN.sh, -1);
+    const k = add(J.hip, vec(th ?? -90, LEN.th)); return [k, add(k, vec(sh ?? (th ?? -90), LEN.sh))];
   };
-  [J.knee, J.ank] = kneeAnk(P.th != null ? null : P.ft, P.kd, P.th, P.sh);
-  if (P.th2 != null) [J.knee2, J.ank2] = kneeAnk(null, null, P.th2, P.sh2);
-  else if (P.ft2) [J.knee2, J.ank2] = kneeAnk(P.ft2, P.kd2 || P.kd);
-  else if (false) [J.knee2, J.ank2] = kneeAnk(null, null, P.th2, P.sh2);
-  else { J.knee2 = J.knee; J.ank2 = J.ank; }
-  J.toe = P.toe ?? 0; J.toe2 = P.toe2 ?? J.toe;
-  const target = h => !h ? null : Array.isArray(h) ? h : h.s ? add(J.sho, h.s) : h.h ? add(hip, h.h) : null;
-  const arm = (sfx, hnK, edK, uaK, faK) => {
-    const tg = target(P[hnK]);
+  [J.knee, J.ank] = leg(P.ft, P.th, P.sh);
+  if (P.ft2 || P.th2 != null) [J.knee2, J.ank2] = leg(P.ft2, P.th2, P.sh2); else { J.knee2 = J.knee; J.ank2 = J.ank; }
+  const footDir = (knee, ank, fd, pf) => {
+    if (fd != null) return fd;
+    if (ank[1] >= FLOOR - ANK_H - .6 && pf == null) return 0;
+    return angOf([0, 0], limbAnt(nrm(sub2(ank, knee)))) - (pf ?? 12);
+  };
+  J.fd = footDir(J.knee, J.ank, P.fd, P.pf); J.fd2 = footDir(J.knee2, J.ank2, P.fd2 ?? (P.ft2 || P.th2 != null ? null : P.fd), P.pf2 ?? P.pf);
+  /* targets: [x, y], {s:[dx, dy]} from the shoulder, {h:[dx, dy]} from the hip, {tr:[along, out]} on the trunk (along 0 = hip, 1 = shoulder; out + = in front), {bar:1} */
+  const td = nrm(sub2(J.sho, J.hip)), ta = trunkAnt(td);
+  const target = h => !h ? null : Array.isArray(h) ? h : h.mx ? (() => { const A = target(h.mx[0]), B = target(h.mx[1]); return A && B ? add(A, mul(sub2(B, A), h.mx[2])) : A || B; })() : h.s ? add(J.sho, h.s) : h.h ? add(J.hip, h.h) : h.tr ? add(add(J.hip, mul(td, h.tr[0] * LEN.tr)), mul(ta, h.tr[1])) : h.bar ? J.bar : null;
+  J.bar = P.barT ? target(P.barT) : null;
+  const arm = (hn, el, ua, fa, sfx) => {
+    const tg = target(hn), elT = target(el);
     let e, w;
-    if (tg) [e, w] = ik(J.sho, tg, LEN.ua, LEN.fa, P[edK] || 'b');
-    else { e = add(J.sho, vec(P[uaK] ?? -90, LEN.ua)); w = add(e, vec(P[faK] ?? (P[uaK] ?? -90), LEN.fa)); }
+    if (tg && elT) { e = elT; w = tg; }
+    else if (tg) [e, w] = reach(J.sho, tg, LEN.ua, LEN.fa + LEN.gr, 1);
+    else { e = add(J.sho, vec(ua ?? -90, LEN.ua)); w = add(e, vec(fa ?? (ua ?? -90), LEN.fa + LEN.gr)); }
     J['elb' + sfx] = e; J['hand' + sfx] = w;
   };
-  arm('', 'hn', 'ed', 'ua', 'fa');
-  if (P.hn2 || P.ua2 != null) arm('2', 'hn2', 'ed2', 'ua2', 'fa2'); else { J.elb2 = J.elb; J.hand2 = J.hand; }
-  J.tilt = P.tilt || 0;
+  arm(P.hn, P.el, P.ua, P.fa, '');
+  if (P.hn2 || P.ua2 != null) arm(P.hn2, P.el2, P.ua2, P.fa2, '2'); else { J.elb2 = J.elb; J.hand2 = J.hand; }
+  if (!J.bar && P.barH) J.bar = J.hand;
   return J;
 }
-/* blend two poses: numbers, number arrays and {s:[]}/{h:[]} targets */
+/* the body's centre of mass, with any weight it carries (w = weight as a share of body weight) */
+function comOf(J, load) {
+  const segs = [[.081, J.head], [.497, add(J.hip, mul(sub2(J.sho, J.hip), .55))]];
+  [['', ''], ['2', '2']].forEach(([s, f]) => {
+    segs.push([.028, add(J.sho, mul(sub2(J['elb' + s], J.sho), .436))], [.022, add(J['elb' + s], mul(sub2(J['hand' + s], J['elb' + s]), .55))],
+      [.1, add(J.hip, mul(sub2(J['knee' + s], J.hip), .433))], [.0465, add(J['knee' + s], mul(sub2(J['ank' + s], J['knee' + s]), .433))],
+      [.0145, add(J['ank' + s], vec(J['fd' + f], 6))]);
+  });
+  if (load && load.w) segs.push([load.w, load.at(J)]);
+  const W = segs.reduce((a, s) => a + s[0], 0);
+  return segs.reduce((a, s) => add(a, mul(s[1], s[0] / W)), [0, 0]);
+}
+/* find x in [lo, hi] where f(x) = 0 (f changes sign across the range) */
+function solve(f, lo, hi) {
+  let a = lo, b = hi, fa = f(a);
+  for (let i = 0; i < 48; i++) { const m = (a + b) / 2, fm = f(m); if ((fm < 0) === (fa < 0)) { a = m; fa = fm; } else b = m; }
+  return (a + b) / 2;
+}
+/* blend two poses: numbers, number arrays and {s:[]}/{h:[]} targets; functions are kept from whichever end is nearer */
 function mixVal(a, b, k) {
   if (a == null) return b; if (b == null) return a;
   if (typeof a === 'number' && typeof b === 'number') return a + (b - a) * k;
   if (Array.isArray(a) && Array.isArray(b)) return a.map((v, i) => mixVal(v, b[i], k));
+  const tk = v => Array.isArray(v) ? 'a' : isObj(v) ? ['s', 'h', 'tr', 'bar', 'mx'].find(x => x in v) : null;
+  if ((tk(a) || tk(b)) && tk(a) !== tk(b) && (isObj(a) || isObj(b))) return {mx:[a, b, k]};
   if (isObj(a) && isObj(b)) { const o = {}; new Set([...Object.keys(a), ...Object.keys(b)]).forEach(x => { o[x] = mixVal(a[x], b[x], k); }); return o; }
   return k < .5 ? a : b;
 }
 const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 
-/* drawing */
+/* ---------------- drawing ---------------- */
 const f1 = n => Math.round(n * 10) / 10;
 const pt = p => `${f1(p[0])},${f1(p[1])}`;
-function limb(p, q, w1, w2, w3, cls, bulge = 0) {
-  const d = sub2(q, p), L = Math.hypot(d[0], d[1]) || 1, n = [-d[1] / L, d[0] / L];
-  const m = add(add(p, [d[0] / 2, d[1] / 2]), [n[0] * bulge, n[1] * bulge]);
-  const a1 = add(p, [n[0] * w1 / 2, n[1] * w1 / 2]), a2 = add(m, [n[0] * w2 / 2, n[1] * w2 / 2]), a3 = add(q, [n[0] * w3 / 2, n[1] * w3 / 2]);
-  const b1 = add(p, [-n[0] * w1 / 2, -n[1] * w1 / 2]), b2 = add(m, [-n[0] * w2 / 2, -n[1] * w2 / 2]), b3 = add(q, [-n[0] * w3 / 2, -n[1] * w3 / 2]);
-  const ca = [2 * a2[0] - (a1[0] + a3[0]) / 2, 2 * a2[1] - (a1[1] + a3[1]) / 2], cb = [2 * b2[0] - (b1[0] + b3[0]) / 2, 2 * b2[1] - (b1[1] + b3[1]) / 2];
-  return `<path class="${cls}" d="M${pt(a1)}Q${pt(ca)} ${pt(a3)}L${pt(b3)}Q${pt(cb)} ${pt(b1)}Z"/>`;
+/* a smooth closed (or open) curve through points; a third value of 0 marks a sharp corner */
+function smooth(pts, closed = true) {
+  const n = pts.length; if (n < 2) return '';
+  const P = i => pts[closed ? (i + n) % n : clamp(i, 0, n - 1)];
+  let d = `M${pt(pts[0])}`;
+  for (let i = 0; i < (closed ? n : n - 1); i++) {
+    const p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2);
+    const t1 = p1[2] === 0 ? 0 : 1 / 6, t2 = p2[2] === 0 ? 0 : 1 / 6;
+    d += `C${pt([p1[0] + (p2[0] - p0[0]) * t1, p1[1] + (p2[1] - p0[1]) * t1])} ${pt([p2[0] - (p3[0] - p1[0]) * t2, p2[1] - (p3[1] - p1[1]) * t2])} ${pt(p2)}`;
+  }
+  return d + (closed ? 'Z' : '');
 }
-const bone = (p, q, bulge = 0) => {
-  if (!bulge) return `<line class="fb" x1="${f1(p[0])}" y1="${f1(p[1])}" x2="${f1(q[0])}" y2="${f1(q[1])}"/>`;
-  const d = sub2(q, p), L = Math.hypot(d[0], d[1]) || 1, n = [-d[1] / L, d[0] / L], m = add(add(p, [d[0] / 2, d[1] / 2]), [n[0] * bulge * 2, n[1] * bulge * 2]);
-  return `<path class="fb" d="M${pt(p)}Q${pt(m)} ${pt(q)}"/>`;
+/* body segments: [along the bone 0..1, front thickness, back thickness] */
+const PROF = {
+  trunk:[[-.19, 2.5, 5], [-.13, 7, 8.6], [0, 10.4, 10], [.18, 9.8, 7.6], [.36, 9.9, 8.4], [.55, 10.8, 9.6], [.74, 12.2, 10.8], [.9, 10.6, 10.2], [1.02, 7.8, 8.8], [1.09, 3.5, 5.5]],
+  thigh:[[-.1, 6, 6], [0, 9.4, 9], [.15, 9.4, 9.2], [.4, 8.7, 8], [.65, 7.6, 6.8], [.85, 6.3, 5.7], [1, 5.3, 5], [1.07, 2.6, 2.6]],
+  shank:[[-.06, 4.2, 4.2], [0, 5.4, 5.2], [.12, 4.8, 6.9], [.28, 4.6, 7.5], [.48, 4, 6.1], [.72, 3.2, 4], [.95, 3.1, 3.4], [1.04, 2, 2]],
+  uarm:[[-.06, 3.6, 3.6], [0, 5.4, 5.4], [.3, 5.3, 5.8], [.55, 5, 5.2], [.85, 4, 4], [1, 3.7, 3.6], [1.06, 2.4, 2.4]],
+  farm:[[-.06, 2.8, 2.8], [0, 3.9, 3.8], [.18, 4.6, 4.3], [.5, 3.7, 3.4], [.9, 2.7, 2.5], [1, 2.4, 2.3], [1.05, 1.4, 1.4]],
+  neck:[[-.1, 6, 6.8], [.5, 5, 5.6], [1, 4.8, 5.2], [1.15, 4.2, 4.4]],
+  delt:[[-.26, .4, .4], [-.15, 5.2, 5.6], [.02, 7, 7.2], [.22, 6.7, 6.8], [.4, 5.9, 6], [.56, 5.2, 5.4], [.62, 3, 3]],
 };
-function foot(a, ang, cls) {
-  const r = v => { const c = Math.cos(rad(ang)), s = Math.sin(rad(ang)); return [a[0] + v[0] * c + v[1] * s, a[1] - v[0] * s + v[1] * c]; };
-  const pts = [r([-5, -1]), r([-5, 5]), r([15, 5]), r([14, 1]), r([3, -2])];
-  return `<path class="${cls}" d="M${pts.map(pt).join('L')}Z"/>`;
+/* where each muscle sits on a segment: [along, edge 1, edge 2], edges as a share of the thickness, + front and - back */
+const MUSC = {
+  thigh:{quads:[[.04, .72, .84], [.13, .14, .94], [.4, .05, .95], [.7, .12, .94], [.9, .5, .86], [.97, .74, .8]],
+    hams:[[.12, -.42, -.82], [.25, -.08, -.94], [.55, -.05, -.95], [.82, -.24, -.92], [.95, -.6, -.8]],
+    adductors:[[.04, .12, -.06], [.16, .34, -.3], [.42, .22, -.2], [.62, .05, -.03]],
+    hipflex:[[-.04, .5, .86], [.06, .18, .95], [.24, .42, .88]]},
+  shank:{tibs:[[.06, .3, .8], [.15, .08, .92], [.5, .08, .92], [.8, .2, .86], [.9, .5, .7]],
+    calves:[[.03, -.3, -.75], [.12, -.05, -.95], [.3, -.04, -.96], [.55, -.1, -.92], [.78, -.4, -.85], [.9, -.6, -.75]]},
+  trunk:{abs:[[.02, .5, .9], [.1, .24, .96], [.35, .2, .97], [.55, .24, .96], [.63, .5, .9]],
+    chest:[[.6, .36, .84], [.66, .06, .96], [.8, .02, .97], [.92, .2, .93], [.98, .62, .8]],
+    obliques:[[.06, -.12, .2], [.25, -.26, .24], [.45, -.2, .22], [.6, -.02, .1]],
+    lowback:[[-.06, -.4, -.86], [.04, -.18, -.96], [.3, -.16, -.97], [.45, -.3, -.92], [.53, -.56, -.84]],
+    lats:[[.34, -.3, -.6], [.48, -.08, -.9], [.66, -.05, -.92], [.8, -.14, -.76], [.86, -.3, -.5]],
+    upperback:[[.6, -.56, -.86], [.71, -.24, -.97], [.86, -.22, -.97], [.93, -.46, -.9]],
+    traps:[[.86, -.62, -.9], [.95, -.16, -.97], [1.04, -.08, -.92], [1.08, -.3, -.64]]},
+  neck:{neck:[[-.05, -.86, .86], [.5, -.9, .9], [1.08, -.84, .84]], traps:[[-.08, -.3, -.96], [.35, -.45, -.95], [.6, -.7, -.92]]},
+  uarm:{biceps:[[.24, .42, .8], [.34, .1, .95], [.65, .06, .95], [.85, .2, .9], [.95, .5, .8]],
+    triceps:[[.14, -.3, -.85], [.26, -.06, -.96], [.6, -.05, -.96], [.85, -.2, -.9], [.96, -.5, -.76]]},
+  farm:{forearms:[[.02, -.5, .6], [.14, -.9, .92], [.45, -.85, .9], [.75, -.6, .7], [.86, -.3, .4]]},
+  delt:{delts:[[-.18, .04, .6], [-.08, 0, .94], [.12, 0, .95], [.32, 0, .93], [.52, .1, .6]],
+    reardelts:[[-.18, -.04, -.6], [-.08, 0, -.94], [.12, 0, -.95], [.32, 0, -.93], [.52, -.1, -.6]]},
+};
+/* muscles you can't see from the side light up only when they are working */
+const HIDDEN = {adductors:1, obliques:0};
+/* a segment's axis: straight for limbs, gently bowed for the spine (bend > 0 rounds the back) */
+function axisFn(p, q, bend, ant) {
+  const d = nrm(sub2(q, p)), L = dist(p, q), n = ant(d), back = mul(n, -1);
+  const c = add(add(p, mul(sub2(q, p), .5)), mul(back, bend * 2));
+  return u => {
+    if (!bend || u < 0 || u > 1) {
+      const base = u < 0 ? p : u > 1 ? q : null;
+      if (base) { const tang = u < 0 ? nrm(sub2(c, p)) : nrm(sub2(q, c)); const ext = (u < 0 ? u : u - 1) * L; return {o:add(base, mul(bend ? tang : d, ext)), n:ant(bend ? tang : d)}; }
+      return {o:add(p, mul(sub2(q, p), u)), n};
+    }
+    const a = mul(p, (1 - u) * (1 - u)), b = mul(c, 2 * u * (1 - u)), e = mul(q, u * u);
+    const tang = nrm(add(mul(sub2(c, p), 2 * (1 - u)), mul(sub2(q, c), 2 * u)));
+    return {o:add(add(a, b), e), n:ant(tang)};
+  };
 }
-/* which body parts light up for which muscles */
-const SEG_OF = {quads:'th', hams:'th', glutes:'hip', adductors:'th', calves:'sh', tibs:'sh', chest:'to', abs:'to', obliques:'to', lats:'to', upperback:'to', traps:'nk', lowback:'to', hipflex:'hip',
-  delts:'so', reardelts:'so', biceps:'ua', triceps:'ua', forearms:'fa', neck:'nk'};
+const lerpProf = (pr, u) => {
+  if (u <= pr[0][0]) return pr[0]; if (u >= pr[pr.length - 1][0]) return pr[pr.length - 1];
+  for (let i = 1; i < pr.length; i++) if (u <= pr[i][0]) { const a = pr[i - 1], b = pr[i], k = (u - a[0]) / (b[0] - a[0]); return [u, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]; }
+};
+function segPts(ax, pr, sc = 1) {
+  const us = []; pr.forEach((r, i) => { us.push(r[0]); if (i < pr.length - 1) us.push((r[0] + pr[i + 1][0]) / 2); });
+  const front = [], back = [];
+  us.forEach(u => { const w = lerpProf(pr, u), A = ax(u); front.push(add(A.o, mul(A.n, w[1] * sc))); back.push(add(A.o, mul(A.n, -w[2] * sc))); });
+  return front.concat(back.reverse());
+}
+function muscPts(ax, pr, spec, sc = 1) {
+  const e1 = [], e2 = [];
+  const off = (w, f) => f >= 0 ? f * w[1] * sc : f * w[2] * sc;
+  spec.forEach(([u, a, b]) => { const w = lerpProf(pr, u), A = ax(u); e1.push(add(A.o, mul(A.n, off(w, a)))); e2.push(add(A.o, mul(A.n, off(w, b)))); });
+  return e1.concat(e2.reverse());
+}
+/* the head in profile: forward, up */
+const HEAD = [[-7.5, -6.5], [-10.6, -.5], [-9.4, 6.4], [-4.2, 10.8], [2.6, 10.6], [7.4, 6.8], [9.2, 2.8], [8.8, 1], [10.9, -1.6], [9.1, -2.6], [9.4, -4.3], [8.6, -7.4], [5.6, -9.4], [.6, -8.6], [-3, -5.2]];
+const HAIR = [[-7.4, -4.2], [-10.6, -.5], [-9.4, 6.4], [-4.2, 10.8], [2.6, 10.6], [7.2, 6.9], [7.8, 5.4], [3, 6.8], [-2.2, 6.2], [-4.6, 3.4], [-6.4, -1.6]];
+const FOOT = [[-3.4, 3.6], [-5.8, -1.4], [-6.2, -5.4], [-4.6, -8, 0], [3, -8], [14, -8], [19.4, -7.4], [21.2, -6], [20.4, -4.6], [14, -3.4], [7, -1], [2.8, 3.2]];
+const FIST = [[-4.6, 3.2], [-1, 4.4], [3.2, 4.2], [4.9, 2.4], [5, -2.4], [3, -4.3], [-1, -4.4], [-4.6, -3.2]];
+const local = (o, fwd, up, pts, s = 1) => pts.map(p => { const q = add(add(o, mul(fwd, p[0] * s)), mul(up, p[1] * s)); if (p[2] === 0) q.push(0); return q; });
+function headPts(J) { const up = nrm(sub2(J.head, J.neck)), fwd = trunkAnt(up); return {up, fwd, outline:local(J.head, fwd, up, HEAD), hair:local(J.head, fwd, up, HAIR)}; }
+const footPts = (ank, fd) => { const f = vec(fd, 1), up = limbAnt(f); return local(ank, f, up, FOOT); };
+const fistPts = (elb, hand) => { const f = nrm(sub2(hand, elb)), up = limbAnt(f); return local(hand, f, up, FIST); };
+const wristOf = (elb, hand) => add(hand, mul(nrm(sub2(hand, elb)), -LEN.gr));
+const ellipsePts = (c, a, rx, ry, n = 16) => { const u = vec(a, 1), v = limbAnt(u); const o = []; for (let i = 0; i < n; i++) { const th = i / n * Math.PI * 2; o.push(add(add(c, mul(u, Math.cos(th) * rx)), mul(v, Math.sin(th) * ry))); } return o; };
+function glutePts(J) {
+  const tr = nrm(sub2(J.sho, J.hip)), th = nrm(sub2(J.knee, J.hip));
+  const bk = nrm(add(mul(trunkAnt(tr), -1), mul(limbAnt(th), -1)));
+  const c = add(add(J.hip, mul(bk, 3.2)), mul(th, 3.4));
+  return ellipsePts(c, angOf([0, 0], th), 9.8, 7.6);
+}
+/* shapes for one side's leg and arm, and the trunk */
+function legShapes(hip, knee, ank, fd, w = 1) {
+  const ax1 = axisFn(hip, knee, 0, limbAnt), ax2 = axisFn(knee, ank, 0, limbAnt);
+  return {ax1, ax2, thigh:segPts(ax1, PROF.thigh, w), shank:segPts(ax2, PROF.shank, w), knee:ellipsePts(knee, 0, 5.3 * w, 5.3 * w, 12), foot:footPts(ank, fd)};
+}
+function armShapes(sho, elb, hand, w = 1) {
+  const wr = wristOf(elb, hand), ax1 = axisFn(sho, elb, 0, limbAnt), ax2 = axisFn(elb, wr, 0, limbAnt);
+  return {ax1, ax2, wr, delt:segPts(ax1, PROF.delt, w), uarm:segPts(ax1, PROF.uarm, w), elbow:ellipsePts(elb, 0, 3.9 * w, 3.9 * w, 10), farm:segPts(ax2, PROF.farm, w), fist:fistPts(elb, hand)};
+}
+/* one union of shapes: outline first, fill on top, so only the outside edge shows */
+const union = (shapes, cls) => `<g class="${cls}"><g class="ol">${shapes.map(s => `<path d="${smooth(s)}"/>`).join('')}</g><g class="fl">${shapes.map(s => `<path d="${smooth(s)}"/>`).join('')}</g></g>`;
+function figureBody(J, heat) {
+  const hc = k => heat[k] === 'p' ? 'mu hot' : heat[k] === 's' ? 'mu warm' : 'mu';
+  const show = k => !(k in HIDDEN) || HIDDEN[k] || heat[k];
+  const musc = (ax, pr, set) => Object.entries(set).filter(([k]) => show(k)).map(([k, sp]) => `<path class="${hc(k)}" d="${smooth(muscPts(ax, pr, sp))}"/>`).join('');
+  const o = [];
+  const far = dist(J.knee2, J.knee) > .5 || dist(J.ank2, J.ank) > .5 || Math.abs((J.fd2 ?? 0) - (J.fd ?? 0)) > 1;
+  const farA = dist(J.elb2, J.elb) > .5 || dist(J.hand2, J.hand) > .5;
+  if (farA) { const A = armShapes(J.sho, J.elb2, J.hand2, .97); o.push(union([A.delt, A.uarm, A.elbow, A.farm, A.fist], 'body far')); }
+  if (far) { const L = legShapes(J.hip, J.knee2, J.ank2, J.fd2, .97); o.push(union([L.thigh, L.knee, L.shank, L.foot], 'body far')); }
+  const tAx = axisFn(J.hip, J.sho, J.tc, trunkAnt), H = headPts(J);
+  const nAx = axisFn(add(add(J.neck, mul(nrm(sub2(J.sho, J.hip)), -3)), mul(trunkAnt(nrm(sub2(J.sho, J.hip))), -1.2)), add(J.head, mul(H.up, -4.5)), 0, trunkAnt);
+  const L = legShapes(J.hip, J.knee, J.ank, J.fd), G = glutePts(J);
+  o.push(union([segPts(tAx, PROF.trunk), segPts(nAx, PROF.neck), H.outline, L.thigh, L.knee, L.shank, L.foot, G], 'body'));
+  o.push(`<g class="mus">${musc(tAx, PROF.trunk, MUSC.trunk)}${musc(nAx, PROF.neck, MUSC.neck)}${musc(L.ax1, PROF.thigh, MUSC.thigh)}${musc(L.ax2, PROF.shank, MUSC.shank)}
+    <path class="${hc('glutes')}" d="${smooth(G)}"/></g>`);
+  /* the front of the thigh, so a deep squat still reads */
+  o.push(`<path class="ln" d="${smooth(segPts(L.ax1, PROF.thigh).slice(0, 7), false)}"/>`);
+  o.push(`<path class="hair" d="${smooth(H.hair)}"/><ellipse class="ln ear" cx="${f1(add(J.head, mul(H.fwd, -1.6))[0])}" cy="${f1(add(J.head, mul(H.fwd, -1.6))[1])}" rx="2" ry="3" transform="rotate(${f1(-angOf([0, 0], H.up) + 90)} ${pt(add(J.head, mul(H.fwd, -1.6)))})"/>`);
+  const A = armShapes(J.sho, J.elb, J.hand);
+  o.push(union([A.delt, A.uarm, A.elbow, A.farm, A.fist], 'body arm'));
+  o.push(`<g class="mus">${musc(A.ax1, PROF.uarm, MUSC.uarm)}${musc(A.ax2, PROF.farm, MUSC.farm)}${musc(A.ax1, PROF.delt, MUSC.delt)}</g>`);
+  return o.join('');
+}
+/* which muscles light up */
 function segHeat(m, m2) {
   const h = {};
-  (m2 || []).forEach(x => { const s = SEG_OF[x]; if (s) h[s] = h[s] === 'p' ? 'p' : 's'; });
-  (m || []).forEach(x => { const s = SEG_OF[x]; if (s) h[s] = 'p'; });
+  (m2 || []).forEach(x => { h[x] = 's'; });
+  (m || []).forEach(x => { h[x] = 'p'; });
   return h;
 }
-function drawEq(eq, J, P) {
+
+/* ---------------- equipment ---------------- */
+const plate = (c, r = PLATE_R, cls = 'eq-pl') => `<g class="${cls}"><circle cx="${f1(c[0])}" cy="${f1(c[1])}" r="${r}"/><circle class="rim" cx="${f1(c[0])}" cy="${f1(c[1])}" r="${f1(r * .8)}"/><circle class="hub" cx="${f1(c[0])}" cy="${f1(c[1])}" r="${f1(Math.max(2.2, r * .13))}"/></g>`;
+const dbell = (c, r = 7.5) => `<g class="eq-db"><circle cx="${f1(c[0])}" cy="${f1(c[1])}" r="${r}"/><circle class="hub" cx="${f1(c[0])}" cy="${f1(c[1])}" r="2"/></g>`;
+function drawEq(eq, J, P, layer) {
   if (!eq) return '';
-  const out = [];
-  const plate = (c, r = 17) => `<circle class="eq-pl" cx="${f1(c[0])}" cy="${f1(c[1])}" r="${r}"/><circle class="eq-hub" cx="${f1(c[0])}" cy="${f1(c[1])}" r="${r * .22}"/>`;
-  const db = (c, r = 6.5) => `<rect class="eq" x="${f1(c[0] - r)}" y="${f1(c[1] - r)}" width="${r * 2}" height="${r * 2}" rx="${r * .5}"/>`;
+  const out = [], h = J.hand, h2 = J.hand2;
   String(eq).split(' ').forEach(k => {
-    const h = J.hand, h2 = J.hand2;
-    if (k === 'bb') out.push(plate(h));
-    else if (k === 'bbs') out.push(plate(h, 12));
-    else if (k === 'bbBack') out.push(plate(add(J.sho, add(vec(J.t + 180, 2), vec(J.t + 90, 6))), 17));
-    else if (k === 'bbFront') out.push(plate(add(J.sho, add(vec(J.t - 90, 7), vec(J.t, 3))), 17));
-    else if (k === 'db') { out.push(db(h2)); out.push(db(h)); }
-    else if (k === 'db1') out.push(db(h));
-    else if (k === 'kb') out.push(`<circle class="eq" cx="${f1(h[0])}" cy="${f1(h[1] + 8)}" r="8"/><path class="eq-line" d="M${f1(h[0] - 4)},${f1(h[1] + 2)}Q${f1(h[0])},${f1(h[1] - 5)} ${f1(h[0] + 4)},${f1(h[1] + 2)}"/>`);
-    else if (k === 'kbChest') out.push(`<circle class="eq" cx="${f1(h[0] + 3)}" cy="${f1(h[1] + 4)}" r="8"/>`);
-    else if (k === 'plateHold') out.push(`<circle class="eq-pl" cx="${f1(h[0])}" cy="${f1(h[1])}" r="12"/>`);
-    else if (k === 'hammer') { const e = add(h, vec(angOf(J.elb, h), 34)); out.push(`<line class="eq-line thick" x1="${f1(h[0])}" y1="${f1(h[1])}" x2="${f1(e[0])}" y2="${f1(e[1])}"/><rect class="eq" x="${f1(e[0] - 7)}" y="${f1(e[1] - 5)}" width="14" height="10" rx="2"/>`); }
-    else if (k === 'stick') { const a = angOf(J.elb, h) + 90; const e1 = add(h, vec(a, 14)), e2 = add(h, vec(a, -14)); out.push(`<line class="eq-line thick" x1="${f1(e1[0])}" y1="${f1(e1[1])}" x2="${f1(e2[0])}" y2="${f1(e2[1])}"/>`); }
-    else if (k === 'harness') out.push(`<line class="eq-line" x1="${f1(J.head[0])}" y1="${f1(J.head[1])}" x2="${f1(J.head[0])}" y2="${f1(J.head[1] + 30)}"/><circle class="eq-pl" cx="${f1(J.head[0])}" cy="${f1(J.head[1] + 38)}" r="9"/>`);
-    else if (k === 'rope' && P.ropeTo) out.push(`<path class="eq-line" d="M${pt(h)}Q${f1((h[0] + P.ropeTo[0]) / 2)},${f1(Math.max(h[1], P.ropeTo[1]) + 10)} ${pt(P.ropeTo)}"/>`);
-    else if (k === 'cable' && P.cableTo) out.push(`<line class="eq-line" x1="${f1(h[0])}" y1="${f1(h[1])}" x2="${P.cableTo[0]}" y2="${P.cableTo[1]}"/><circle class="eq" cx="${P.cableTo[0]}" cy="${P.cableTo[1]}" r="3.5"/>`);
+    if (layer === 'back') { if (k === 'bb' || k === 'bbBack' || k === 'bbFront') out.push(plate(J.bar || h, PLATE_R, 'eq-pl far')); return; }
+    if (k === 'bb' || k === 'bbBack' || k === 'bbFront') out.push(plate(J.bar || h));
+    else if (k === 'bbs') out.push(plate(h, 13));
+    else if (k === 'ez') out.push(plate(h, 11));
+    else if (k === 'db') { out.push(dbell(h)); }
+    else if (k === 'db1') out.push(dbell(h));
+    else if (k === 'kb') { const d = nrm(sub2(h, J.elb)); const c = add(h, mul(d, 9)); out.push(`<g class="eq-kb"><path d="M${pt(add(h, mul(limbAnt(d), 4)))}Q${pt(add(h, mul(d, -3)))} ${pt(add(h, mul(limbAnt(d), -4)))}"/><circle cx="${f1(c[0])}" cy="${f1(c[1])}" r="8.5"/></g>`); }
+    else if (k === 'kbChest') { const c = add(h, [0, 6]); out.push(`<g class="eq-kb"><circle cx="${f1(c[0])}" cy="${f1(c[1])}" r="8.5"/></g>`); }
+    else if (k === 'plateHold') out.push(plate(h, 12));
+    else if (k === 'hammer') { const d = nrm(sub2(h, J.elb)), e = add(h, mul(d, 40)); out.push(`<line class="eq-line thick" x1="${f1(add(h, mul(d, -6))[0])}" y1="${f1(add(h, mul(d, -6))[1])}" x2="${f1(e[0])}" y2="${f1(e[1])}"/><rect class="eq" x="${f1(e[0] - 7)}" y="${f1(e[1] - 5)}" width="14" height="10" rx="2" transform="rotate(${f1(-angOf([0, 0], d) + 90)} ${pt(e)})"/>`); }
+    else if (k === 'stick') { const a = angOf(J.elb, h) + 90; const e1 = add(h, vec(a, 16)), e2 = add(h, vec(a, -16)); out.push(`<line class="eq-line thick" x1="${f1(e1[0])}" y1="${f1(e1[1])}" x2="${f1(e2[0])}" y2="${f1(e2[1])}"/>`); }
+    else if (k === 'harness') { const c = add(J.head, mul(nrm(sub2(J.head, J.neck)), 0)); out.push(`<path class="eq-line" d="M${pt(c)}L${pt([c[0], c[1] + 36])}"/>${plate([c[0], c[1] + 42], 9)}`); }
+    else if (k === 'rope' && P.ropeTo) out.push(`<path class="eq-rope" d="M${pt(h)}Q${f1((h[0] + P.ropeTo[0]) / 2)},${f1(Math.max(h[1], P.ropeTo[1]) + 6)} ${pt(P.ropeTo)}"/>`);
+    else if (k === 'lm' && P.lmTo) out.push(`<line class="eq-line thick" x1="${f1(h[0])}" y1="${f1(h[1])}" x2="${P.lmTo[0]}" y2="${P.lmTo[1]}"/>${plate(add(h, mul(nrm(sub2(h, P.lmTo)), 6)), 12)}`);
+    else if (k === 'wheel') out.push(`<g class="pr"><circle class="wheel" cx="${f1(h[0])}" cy="${f1(FLOOR - 9)}" r="9"/><circle class="pad" cx="${f1(h[0])}" cy="${f1(FLOOR - 9)}" r="2.6"/></g>`);
+    else if (k === 'lpplate' && P.lpAng != null) { const c = add(J.ank, vec(J.fd - 90, -6)), d = vec(P.lpAng, 22); out.push(`<g class="pr"><line class="padl" x1="${f1(c[0] - d[0])}" y1="${f1(c[1] - d[1])}" x2="${f1(c[0] + d[0])}" y2="${f1(c[1] + d[1])}"/></g>`); }
+    else if (k === 'cable' && P.cableTo) out.push(`<line class="eq-line" x1="${f1(h[0])}" y1="${f1(h[1])}" x2="${P.cableTo[0]}" y2="${P.cableTo[1]}"/><circle class="eq" cx="${P.cableTo[0]}" cy="${P.cableTo[1]}" r="3.2"/>`);
     else if (k === 'band' && P.cableTo) out.push(`<line class="eq-band" x1="${f1(h[0])}" y1="${f1(h[1])}" x2="${P.cableTo[0]}" y2="${P.cableTo[1]}"/>`);
-    else if (k === 'roller') out.push(`<line class="eq-line thick" x1="${f1(h[0] - 14)}" y1="${f1(h[1])}" x2="${f1(h[0] + 14)}" y2="${f1(h[1])}"/><line class="eq-line" x1="${f1(h[0])}" y1="${f1(h[1])}" x2="${f1(h[0])}" y2="${f1(Math.min(FLOOR - 12, h[1] + (P.cord || 40)))}"/><circle class="eq-pl" cx="${f1(h[0])}" cy="${f1(Math.min(FLOOR - 12, h[1] + (P.cord || 40)) + 6)}" r="7"/>`);
-    else if (k === 'shinpin') out.push(`<rect class="eq" x="${f1(h[0] - 4)}" y="${f1(h[1] - 4)}" width="8" height="8" rx="4"/>`);
+    else if (k === 'roller') { const y2 = Math.min(FLOOR - 10, h[1] + (P.cord || 40)); out.push(`<line class="eq-line thick" x1="${f1(h[0] - 15)}" y1="${f1(h[1])}" x2="${f1(h[0] + 15)}" y2="${f1(h[1])}"/><line class="eq-line" x1="${f1(h[0])}" y1="${f1(h[1])}" x2="${f1(h[0])}" y2="${f1(y2)}"/>${plate([h[0], y2 + 3], 7)}`); }
+    else if (k === 'shinpin') out.push(`<rect class="eq" x="${f1(h[0] - 9)}" y="${f1(h[1] - 2.2)}" width="18" height="4.4" rx="2.2" transform="rotate(${f1(-angOf(J.elb, h))} ${pt(h)})"/>`);
   });
   return out.join('');
 }
+/* the room: benches, boxes, bars and walls, in floor units */
 function drawProps(props) {
   return (props || []).map(p => {
     const [k, ...a] = p;
-    if (k === 'bench') return `<rect class="pr-b" x="${a[0]}" y="${a[1]}" width="${a[2]}" height="7" rx="3"/>${a[3] !== 0 ? `<line class="pr-l" x1="${a[0] + 8}" y1="${a[1] + 7}" x2="${a[0] + 8}" y2="${FLOOR}"/><line class="pr-l" x1="${a[0] + a[2] - 8}" y1="${a[1] + 7}" x2="${a[0] + a[2] - 8}" y2="${FLOOR}"/>` : ''}`;
-    if (k === 'incl') return `<line class="pr-pad" x1="${a[0]}" y1="${a[1]}" x2="${a[2]}" y2="${a[3]}"/><line class="pr-l" x1="${(a[0] + a[2]) / 2}" y1="${(a[1] + a[3]) / 2}" x2="${(a[0] + a[2]) / 2}" y2="${FLOOR}"/>`;
-    if (k === 'bar') return `<line class="pr-bar" x1="${a[0]}" y1="${a[2]}" x2="${a[1]}" y2="${a[2]}"/><line class="pr-l" x1="${a[0] + 4}" y1="${a[2]}" x2="${a[0] + 4}" y2="${FLOOR}"/>`;
-    if (k === 'box') return `<rect class="pr-b" x="${a[0]}" y="${a[1]}" width="${a[2]}" height="${FLOOR - a[1]}" rx="3"/>`;
-    if (k === 'wall') return `<line class="pr-wall" x1="${a[0]}" y1="${a[1] ?? 20}" x2="${a[0]}" y2="${FLOOR}"/>`;
-    if (k === 'bag') return `<line class="pr-l" x1="${a[0] + 11}" y1="${a[1] - 20}" x2="${a[0] + 11}" y2="${a[1]}"/><rect class="pr-bag" x="${a[0]}" y="${a[1]}" width="22" height="${a[2]}" rx="9"/>`;
-    if (k === 'step') return `<rect class="pr-b" x="${a[0]}" y="${FLOOR - a[1]}" width="${a[2]}" height="${a[1]}" rx="2"/>`;
-    if (k === 'roll') return `<circle class="pr-b" cx="${a[0]}" cy="${a[1]}" r="${a[2] || 7}"/>`;
-    if (k === 'bucket') return `<path class="pr-b" d="M${a[0]},${a[1]}L${a[0] + 34},${a[1]}L${a[0] + 30},${FLOOR}L${a[0] + 4},${FLOOR}Z"/>`;
-    if (k === 'sled') return `<path class="pr-b" d="M${a[0]},${FLOOR - 4}L${a[0] + 40},${FLOOR - 4}L${a[0] + 40},${FLOOR - 22}L${a[0] + 30},${FLOOR - 22}L${a[0] + 30},${FLOOR - 56}L${a[0] + 26},${FLOOR - 56}L${a[0] + 26},${FLOOR - 22}L${a[0]},${FLOOR - 22}Z"/>`;
+    if (k === 'bench') { const [x, y, w, legs] = a; return `<g class="pr"><rect class="pad" x="${x}" y="${y}" width="${w}" height="7" rx="3"/>${legs !== 0 ? `<rect x="${x + 8}" y="${y + 7}" width="4" height="${FLOOR - y - 7}"/><rect x="${x + w - 12}" y="${y + 7}" width="4" height="${FLOOR - y - 7}"/><rect x="${x + 4}" y="${FLOOR - 3}" width="12" height="3" rx="1"/><rect x="${x + w - 16}" y="${FLOOR - 3}" width="12" height="3" rx="1"/>` : ''}</g>`; }
+    if (k === 'incl') { const [x1, y1, x2, y2] = a, mx = (x1 + x2) / 2, my = (y1 + y2) / 2; return `<g class="pr"><line class="padl" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/><rect x="${mx - 2}" y="${my + 3}" width="4" height="${FLOOR - my - 3}"/></g>`; }
+    if (k === 'bar') { const [x1, x2, y] = a; return `<g class="pr"><line class="bar" x1="${x1}" y1="${y}" x2="${x2}" y2="${y}"/></g>`; }
+    if (k === 'rack') { const [x, y] = a; return `<g class="pr"><rect x="${x}" y="${y}" width="5" height="${FLOOR - y}"/><rect x="${x - 6}" y="${y + 24}" width="11" height="3"/></g>`; }
+    if (k === 'box') { const [x, y, w] = a; return `<g class="pr"><rect class="pad" x="${x}" y="${y}" width="${w}" height="${FLOOR - y}" rx="3"/></g>`; }
+    if (k === 'wall') return `<g class="pr"><rect class="wall" x="${a[0] - 3}" y="${a[1] ?? 0}" width="6" height="${FLOOR - (a[1] ?? 0)}"/></g>`;
+    if (k === 'bag') return `<g class="pr"><line class="chain" x1="${a[0] + 12}" y1="${a[1] - 22}" x2="${a[0] + 12}" y2="${a[1]}"/><rect class="bag" x="${a[0]}" y="${a[1]}" width="24" height="${a[2]}" rx="10"/></g>`;
+    if (k === 'step') return `<g class="pr"><rect class="pad" x="${a[0]}" y="${FLOOR - a[1]}" width="${a[2]}" height="${a[1]}" rx="2"/></g>`;
+    if (k === 'ropeV') return `<g class="pr"><line class="bar" style="stroke-width:2.6" x1="${a[0]}" y1="${a[1]}" x2="${a[0]}" y2="${FLOOR}"/></g>`;
+    if (k === 'roll') return `<g class="pr"><circle class="pad" cx="${a[0]}" cy="${a[1]}" r="${a[2] || 7}"/></g>`;
+    if (k === 'bucket') return `<g class="pr"><path class="pad" d="M${a[0]},${a[1]}L${a[0] + 36},${a[1]}L${a[0] + 32},${FLOOR}L${a[0] + 4},${FLOOR}Z"/></g>`;
+    if (k === 'sled') return `<g class="pr"><path class="pad" d="M${a[0] - 4},${FLOOR - 3}L${a[0] + 46},${FLOOR - 3}L${a[0] + 46},${FLOOR - 16}L${a[0] + 36},${FLOOR - 16}L${a[0] + 36},${FLOOR - 64}L${a[0] + 30},${FLOOR - 64}L${a[0] + 30},${FLOOR - 16}L${a[0]},${FLOOR - 16}Z"/></g>`;
+    if (k === 'plat') { const [x, y, w, ang] = a; return `<g class="pr"><rect class="pad" x="${x}" y="${y}" width="${w}" height="6" rx="2" transform="rotate(${ang || 0} ${x} ${y})"/></g>`; }
+    if (k === 'erg') return `<g class="pr"><rect class="pad" x="${a[0]}" y="${FLOOR - 14}" width="${a[1]}" height="5" rx="2"/><circle class="pad" cx="${a[0] + a[1] + 4}" cy="${FLOOR - 22}" r="12"/></g>`;
+    if (k === 'ped') return `<g class="pr"><rect class="pad" x="${a[0] - 7}" y="${a[1] - 3}" width="14" height="6" rx="2"/></g>`;
+    if (k === 'bikef') return `<g class="pr"><circle class="wheel" cx="${a[0]}" cy="${FLOOR - 24}" r="22"/><line class="bar" x1="${a[0]}" y1="${FLOOR - 24}" x2="${a[1]}" y2="${a[2]}"/><line class="bar" x1="${a[0]}" y1="${FLOOR - 24}" x2="${a[3]}" y2="${a[4]}"/></g>`;
     return '';
   }).join('');
 }
-/* the whole figure for one moment */
-function figureBody(J, heat, cls = '') {
-  const c = s => heat[s] === 'p' ? 'fm hot' : heat[s] === 's' ? 'fm warm' : 'fm';
-  const o = [];
-  o.push(`<g class="far${cls}">`);
-  o.push(limb(J.hip, J.knee2, 14, 13, 9, 'fm far') + limb(J.knee2, J.ank2, 9, 10, 6, 'fm far') + foot(J.ank2, J.toe2, 'fm far'));
-  o.push(limb(J.sho, J.elb2, 9, 9, 7, 'fm far') + limb(J.elb2, J.hand2, 7, 7, 5, 'fm far') + `<circle class="fm far" cx="${f1(J.hand2[0])}" cy="${f1(J.hand2[1])}" r="3.6"/>`);
-  o.push('</g>');
-  o.push(`<g class="near${cls}">`);
-  o.push(limb(J.hip, J.sho, 17, 21, 18, c('to'), J.tc || 0));
-  o.push(limb(J.sho, J.neck, 7, 7, 7, c('nk')));
-  o.push(`<circle class="fm hd" cx="${f1(J.head[0])}" cy="${f1(J.head[1])}" r="${LEN.head}"/>`);
-  o.push(`<circle class="${c('hip')}" cx="${f1(J.hip[0])}" cy="${f1(J.hip[1])}" r="9"/>`);
-  o.push(limb(J.hip, J.knee, 14, 14, 9, c('th')) + limb(J.knee, J.ank, 9, 10, 6, c('sh')) + foot(J.ank, J.toe, 'fm'));
-  o.push(`<circle class="${c('so')}" cx="${f1(J.sho[0])}" cy="${f1(J.sho[1])}" r="6.5"/>`);
-  o.push(limb(J.sho, J.elb, 9, 10, 7, c('ua')) + limb(J.elb, J.hand, 7, 7, 5, c('fa')) + `<circle class="fm" cx="${f1(J.hand[0])}" cy="${f1(J.hand[1])}" r="3.6"/>`);
-  /* the skeleton shows through, like an anatomy plate */
-  o.push(`<g class="bones">${bone(J.hip, J.sho, J.tc || 0)}${bone(J.hip, J.knee)}${bone(J.knee, J.ank)}${bone(J.sho, J.elb)}${bone(J.elb, J.hand)}
-    <circle class="fj" cx="${f1(J.hip[0])}" cy="${f1(J.hip[1])}" r="1.8"/><circle class="fj" cx="${f1(J.knee[0])}" cy="${f1(J.knee[1])}" r="1.6"/><circle class="fj" cx="${f1(J.sho[0])}" cy="${f1(J.sho[1])}" r="1.6"/><circle class="fj" cx="${f1(J.elb[0])}" cy="${f1(J.elb[1])}" r="1.4"/></g>`);
-  o.push('</g>');
-  return o.join('');
-}
 
-/* ---------------- motion patterns ---------------- */
-const ST = {hip:[100, 86], t:90, ft:[102, 178], ua:-92, fa:-90};
-const fr = (o, base = ST) => Object.assign({}, base, o);
-/* lying on a bench, head to the left */
-const LIE = {hip:[122, 128], t:178, hd:182, ft:[162, 178], kd:'u', toe:0};
-const PLANK = {hip:[96, 140], t:20, th:200, sh:200, toe:-70, hn:[146, 180], ed:'b'};
-const HANG = {hip:[104, 150], t:90, th:-93, sh:-98, toe:-55, hn:[108, 34], ed:'b'};
-const SEAT = {hip:[100, 150], t:90, ft:[150, 178], kd:'u'};
-const PATTERNS = {
-  squat:{a:fr({hip:[98, 88], t:88, hn:{s:[-2, -2]}, ed:'d'}), b:fr({hip:[72, 140], t:50, hn:{s:[-2, -2]}, ed:'d'}), eq:'bbBack', guide:{vline:107, label:'Bar over midfoot'},
-    notes:[{f:'a', j:'head', dx:28, dy:-8, t:'Big breath, brace'}, {f:'b', j:'knee', dx:24, dy:-26, t:'Knees out over toes'}, {f:'b', j:'hip', dx:-30, dy:22, t:'Hip crease below knee'}],
-    bad:{f:'b', o:{t:24, hd:10, tc:-8}, t:'Chest caving forward and back rounding'}},
-  fsquat:{a:fr({hip:[98, 88], t:89, hn:{s:[9, -3]}, ed:'u'}), b:fr({hip:[74, 142], t:66, hn:{s:[9, -3]}, ed:'u'}), eq:'bbFront', guide:{vline:106, label:'Bar over midfoot'},
-    notes:[{f:'b', j:'elb', dx:26, dy:-16, t:'Elbows high'}, {f:'b', j:'hip', dx:-28, dy:22, t:'Sit straight down'}]},
-  goblet:{a:fr({hip:[98, 88], t:89, hn:{s:[12, 14]}, ed:'d'}), b:fr({hip:[76, 142], t:68, hn:{s:[12, 14]}, ed:'d'}), eq:'kbChest',
-    notes:[{f:'b', j:'elb', dx:26, dy:6, t:'Elbows inside knees'}, {f:'b', j:'hip', dx:-28, dy:22, t:'Chest tall'}]},
-  bwsquat:{a:fr({hip:[98, 88], t:89, hn:{s:[44, 18]}}), b:fr({hip:[72, 140], t:55, hn:{s:[40, 6]}}), notes:[{f:'b', j:'hand', dx:8, dy:-20, t:'Arms out for balance'}]},
-  boxsquat:{a:fr({hip:[98, 88], t:88, hn:{s:[-2, -2]}, ed:'d'}), b:fr({hip:[66, 136], t:48, hn:{s:[-2, -2]}, ed:'d'}), eq:'bbBack', props:[['box', 46, 146, 34]],
-    notes:[{f:'b', j:'hip', dx:-30, dy:-24, t:'Sit back to the box, stay tight'}]},
-  wallsit:{a:fr({hip:[62, 128], t:90, ft:[112, 178], hn:{h:[30, 2]}}), b:fr({hip:[62, 130], t:90, ft:[112, 178], hn:{h:[30, 2]}}), props:[['wall', 50, 30]], still:1,
-    notes:[{f:'b', j:'knee', dx:16, dy:-30, t:'Thighs flat, knees over ankles'}]},
-  horse:{a:fr({hip:[98, 132], t:90, ft:[110, 178], hn:{h:[8, -6]}, ed:'b'}), b:fr({hip:[98, 134], t:90, ft:[110, 178], hn:{h:[8, -6]}, ed:'b'}), still:1,
-    notes:[{f:'b', j:'head', dx:24, dy:4, t:'Back straight, sink low'}]},
-  deepsquat:{a:fr({hip:[86, 154], t:70, hn:{s:[32, 26]}}), b:fr({hip:[86, 156], t:68, hn:{s:[32, 26]}}), still:1, notes:[{f:'b', j:'hip', dx:-26, dy:-10, t:'Heels down, relax into it'}]},
-  sissy:{a:fr({hip:[100, 88], t:92}), b:fr({hip:[100, 128], t:120, ft:[100, 174], toe:32, kd:'f'}), notes:[{f:'b', j:'knee', dx:22, dy:-6, t:'Knees travel far forward'}]},
-  lunge:{a:fr({hip:[94, 88], t:90, ft:[126, 178], ft2:[62, 176], toe2:30, kd2:'f'}), b:fr({hip:[94, 132], t:86, ft:[126, 178], ft2:[52, 176], toe2:40, kd2:'f'}),
-    notes:[{f:'b', j:'knee', dx:22, dy:-24, t:'Front knee over midfoot'}, {f:'b', j:'knee2', dx:-34, dy:12, t:'Back knee down soft'}]},
-  bss:{a:fr({hip:[100, 92], t:88, ft:[132, 178], ft2:[48, 144], toe2:-20, kd2:'f'}), b:fr({hip:[96, 132], t:78, ft:[132, 178], ft2:[48, 144], toe2:-20, kd2:'f'}), eq:'db', props:[['bench', 20, 146, 50]],
-    notes:[{f:'b', j:'hip', dx:-26, dy:-30, t:'Lean a little forward for glutes'}]},
-  stepup:{a:fr({hip:[104, 74], t:88, ft:[128, 142], ft2:[96, 176], kd2:'f', toe2:20}), b:fr({hip:[126, 50], t:90, ft:[130, 142], ft2:[118, 136], kd2:'f', toe2:-10}), eq:'db', props:[['box', 112, 146, 50]],
-    notes:[{f:'a', j:'knee', dx:22, dy:-20, t:'Drive through the top heel'}]},
-  hinge:{a:fr({hip:[62, 126], t:26, hd:16, hn:[108, 167], ed:'b'}), b:fr({hip:[100, 86], t:92, hn:[103, 140], ed:'b'}), eq:'bb', guide:{vline:107, label:'Bar stays on your legs'},
-    notes:[{f:'a', j:'sho', dx:-10, dy:-28, t:'Flat back, chest proud'}, {f:'a', j:'hip', dx:-30, dy:-20, t:'Hips higher than knees'}, {f:'b', j:'hip', dx:-34, dy:4, t:'Squeeze glutes, stand tall'}],
-    bad:{f:'a', o:{tc:-9, hd:0}, t:'Rounded back'}},
-  trapdl:{a:fr({hip:[70, 130], t:36, hd:26, hn:[104, 166], ed:'b'}), b:fr({hip:[100, 86], t:91, hn:[101, 142], ed:'b'}), eq:'bb', notes:[{f:'a', j:'hip', dx:-30, dy:-24, t:'Sit a bit lower than a deadlift'}]},
-  rack:{a:fr({hip:[70, 106], t:40, hn:[106, 138], ed:'b'}), b:fr({hip:[100, 86], t:91, hn:[103, 140], ed:'b'}), eq:'bb', props:[['box', 112, 152, 14]], notes:[{f:'a', j:'sho', dx:-8, dy:-26, t:'Pull from just below the knee'}]},
-  rdl:{a:fr({hip:[100, 86], t:91, hn:[104, 140], ed:'b'}), b:fr({hip:[56, 98], t:24, hd:12, hn:[110, 140], ed:'b'}), eq:'bb', guide:{vline:108, label:'Bar slides down your thighs'},
-    notes:[{f:'b', j:'hip', dx:-26, dy:-24, t:'Push hips back'}, {f:'b', j:'knee', dx:20, dy:20, t:'Soft knees, not a squat'}, {f:'b', j:'sho', dx:4, dy:-28, t:'Long flat back'}],
-    bad:{f:'b', o:{tc:-9, hd:-10}, t:'Rounded back'}},
-  gm:{a:fr({hip:[100, 86], t:91, hn:{s:[-2, -2]}, ed:'d'}), b:fr({hip:[60, 96], t:22, hn:{s:[-2, -2]}, ed:'d'}), eq:'bbBack', notes:[{f:'b', j:'hip', dx:-26, dy:-24, t:'Hips back, back flat'}]},
-  slrdl:{a:fr({hip:[100, 86], t:91, hn:[103, 142], th2:-92, sh2:-92}), b:fr({hip:[86, 96], t:8, hn:[136, 150], th2:178, sh2:180, toe2:-90}), eq:'db1', notes:[{f:'b', j:'knee2', dx:-10, dy:-26, t:'Back leg and chest move as one'}]},
-  swing:{a:fr({hip:[64, 118], t:28, hd:18, hn:[84, 148], ed:'b'}), b:fr({hip:[100, 86], t:94, hn:{s:[54, 2]}, ed:'d'}), eq:'kb', notes:[{f:'a', j:'hip', dx:-26, dy:-22, t:'Hike it back between your legs'}, {f:'b', j:'hand', dx:-8, dy:-26, t:'Snap the hips, arms just guide'}]},
-  thrust:{a:fr({hip:[110, 168], t:170, hd:150, ft:[152, 178], kd:'u', hn:{h:[2, -4]}, ed:'u'}), b:fr({hip:[112, 128], t:182, hd:140, ft:[152, 178], kd:'u', hn:{h:[2, -4]}, ed:'u'}), eq:'bb', props:[['bench', 32, 134, 40]],
-    notes:[{f:'b', j:'hip', dx:6, dy:-32, t:'Shins vertical at the top'}, {f:'b', j:'head', dx:-14, dy:-26, t:'Chin tucked'}]},
-  bridge:{a:fr({hip:[110, 172], t:172, hd:180, ft:[150, 178], kd:'u', ua:180, fa:180}), b:fr({hip:[112, 150], t:200, hd:200, ft:[150, 178], kd:'u', ua:180, fa:180}), notes:[{f:'b', j:'hip', dx:4, dy:-26, t:'Squeeze glutes at the top'}]},
-  legcurl:{a:fr({hip:[90, 150], t:180, hd:190, th:0, sh:0, toe:-90, hn:{s:[-6, 14]}}), b:fr({hip:[90, 150], t:180, hd:190, th:0, sh:100, toe:-170, hn:{s:[-6, 14]}}), props:[['bench', 30, 157, 120]],
-    notes:[{f:'b', j:'ank', dx:16, dy:-6, t:'Hips stay down on the pad'}]},
-  nordic:{a:fr({hip:[110, 132], t:92, th:-90, sh:180, toe:-90, hn:{s:[10, 22]}, ed:'d'}), b:fr({hip:[153, 157], t:30, th:210, sh:180, toe:-90, hn:{s:[22, 18]}, ed:'d'}), props:[['bench', 40, 176, 110, 0]],
-    notes:[{f:'b', j:'hip', dx:-16, dy:-30, t:'Lower as slow as you can, hips straight'}]},
-  revnordic:{a:fr({hip:[110, 132], t:92, th:-90, sh:180, toe:-90, hn:{h:[2, 4]}}), b:fr({hip:[93, 135], t:110, th:-70, sh:180, toe:-90, hn:{h:[-2, 4]}}), notes:[{f:'b', j:'sho', dx:-30, dy:-6, t:'Lean back as one straight line'}]},
-  calf:{a:fr({hip:[100, 86], t:90, ft:[102, 178], toe:0, hn:{s:[2, 4]}, ed:'d'}), b:fr({hip:[100, 76], t:90, ft:[102, 166], toe:38, hn:{s:[2, 4]}, ed:'d'}), eq:'bbBack', props:[['step', 92, 6, 40]],
-    notes:[{f:'b', j:'ank', dx:22, dy:-18, t:'All the way up, pause'}]},
-  scalf:{a:fr(SEAT, {}), b:fr(Object.assign({}, SEAT, {ft:[150, 170], toe:30}), {}), props:[['box', 76, 158, 46]], notes:[{f:'b', j:'ank', dx:18, dy:-22, t:'Slow up, slow down'}]},
-  tib:{a:fr({hip:[72, 86], t:96, ft:[100, 178], toe:0}), b:fr({hip:[72, 86], t:96, ft:[100, 178], toe:32}), props:[['wall', 62, 20]], notes:[{f:'b', j:'ank', dx:22, dy:-20, t:'Pull toes to shins'}]},
-  bench:{a:fr({hn:[82, 66], ed:'d', hn2:[82, 66]}, LIE), b:fr({hn:[90, 112], ed:'d', hn2:[90, 112]}, LIE), eq:'bb', props:[['bench', 36, 136, 98]], guide:{path:'hand', label:'Bar path'},
-    notes:[{f:'b', j:'elb', dx:-26, dy:20, t:'Elbows tucked, about 45 degrees'}, {f:'b', j:'hand', dx:10, dy:-28, t:'Touch low chest'}, {f:'a', j:'ank', dx:-16, dy:-36, t:'Feet planted, leg drive'}],
-    bad:{f:'b', o:{hn:[74, 108], hn2:[74, 108], hip:[122, 118], t:172}, t:'Bar to the neck and hips up off the bench'}},
-  incline:{a:fr({hip:[124, 128], t:142, hd:150, ft:[162, 178], kd:'u', hn:{s:[20, -52]}, ed:'d'}), b:fr({hip:[124, 128], t:142, hd:150, ft:[162, 178], kd:'u', hn:{s:[22, 4]}, ed:'d'}), eq:'bb', props:[['incl', 74, 92, 126, 134]],
-    notes:[{f:'b', j:'hand', dx:18, dy:-16, t:'Touch the upper chest'}]},
-  floorpress:{a:fr({hip:[124, 170], t:180, hd:180, ft:[160, 178], kd:'u', hn:[82, 112], ed:'d'}), b:fr({hip:[124, 170], t:180, hd:180, ft:[160, 178], kd:'u', hn:[88, 154], ed:'d'}), eq:'bb', notes:[{f:'b', j:'elb', dx:-20, dy:-30, t:'Pause when elbows touch the floor'}]},
-  fly:{a:fr({hn:[82, 68], ed:'d', hn2:[82, 68]}, LIE), b:fr({hn:[66, 120], ed:'u', hn2:[66, 120]}, LIE), eq:'db', props:[['bench', 36, 136, 98]], notes:[{f:'b', j:'elb', dx:-14, dy:-26, t:'Soft elbows, wide arc'}]},
-  skull:{a:fr({ua:100, fa:90}, LIE), b:fr({ua:104, fa:178}, LIE), eq:'bbs', props:[['bench', 36, 136, 98]], notes:[{f:'b', j:'elb', dx:12, dy:-24, t:'Elbows stay pointed up'}]},
-  pushup:{a:fr({}, PLANK), b:fr({hip:[101, 162], t:6, th:186, sh:186, hn:[146, 180], ed:'b'}, PLANK), notes:[{f:'a', j:'hip', dx:-10, dy:-30, t:'One straight line, head to heels'}, {f:'b', j:'elb', dx:-14, dy:-22, t:'Elbows back, not flared'}],
-    bad:{f:'a', o:{hip:[96, 156], t:34, th:186, sh:188}, t:'Hips sagging'}},
-  plank:{a:fr({hip:[98, 158], t:8, th:188, sh:188, toe:-70, hn:[178, 180], ed:'d'}), b:fr({hip:[98, 158], t:8, th:188, sh:188, toe:-70, hn:[178, 180], ed:'d'}), still:1,
-    notes:[{f:'b', j:'hip', dx:-10, dy:-24, t:'Squeeze glutes, ribs down'}]},
-  climbers:{a:fr({}, PLANK), b:fr({th:-40, sh:-100, th2:200, sh2:200}, PLANK), notes:[{f:'b', j:'knee', dx:6, dy:22, t:'Drive knees, hips stay low'}]},
-  burpee:{a:fr({}, PLANK), b:fr({hip:[100, 80], t:90, ft:[102, 172], toe:30, hn:{s:[6, -56]}, ed:'b'}), notes:[{f:'b', j:'hand', dx:10, dy:-6, t:'Jump and clap overhead'}]},
-  dips:{a:fr({hip:[106, 104], t:86, th:-100, sh:-120, toe:-70, hn:[112, 96], ed:'b'}), b:fr({hip:[100, 134], t:72, th:-104, sh:-126, toe:-70, hn:[112, 96], ed:'b'}), props:[['bar', 94, 134, 98]],
-    notes:[{f:'b', j:'elb', dx:-30, dy:-12, t:'Shoulders down, slight lean'}]},
-  benchdip:{a:fr({hip:[110, 132], t:88, ft:[176, 178], kd:'u', hn:[96, 128], ed:'b'}), b:fr({hip:[110, 162], t:84, ft:[176, 178], kd:'u', hn:[96, 128], ed:'b'}), props:[['bench', 60, 128, 46]], notes:[{f:'b', j:'elb', dx:-26, dy:-22, t:'Elbows straight back'}]},
-  ohp:{a:fr({t:92, hd:96, hn:{s:[9, -2]}, ed:'d'}), b:fr({t:90, hd:90, hn:{s:[2, -57]}, ed:'d'}), eq:'bb', guide:{path:'hand', label:'Bar path: straight up'},
-    notes:[{f:'a', j:'hand', dx:24, dy:6, t:'Bar on front delts, elbows under'}, {f:'b', j:'head', dx:24, dy:-6, t:'Head through at the top'}, {f:'a', j:'hip', dx:-34, dy:6, t:'Glutes tight, no lean back'}],
-    bad:{f:'b', o:{t:110, hd:116, hip:[110, 86]}, t:'Leaning way back'}},
-  dbpress:{a:fr({t:91, hn:{s:[4, -2]}, ed:'d', hn2:{s:[4, -2]}}), b:fr({t:90, hn:{s:[2, -57]}, ed:'d', hn2:{s:[2, -57]}}), eq:'db', notes:[{f:'b', j:'hand', dx:16, dy:4, t:'Press up, not out'}]},
-  landmine:{a:fr({hip:[96, 90], t:86, ft:[108, 178], ft2:[74, 176], toe2:20, hn:{s:[10, -4]}, ed:'d', ropeTo:[30, 182]}), b:fr({hip:[98, 90], t:84, ft:[108, 178], ft2:[74, 176], toe2:20, hn:{s:[48, -30]}, ed:'d'}), eq:'bbs',
-    notes:[{f:'b', j:'hand', dx:6, dy:-18, t:'Press up and forward'}]},
-  hspu:{a:fr({hip:[110, 64], t:-90, hd:-90, th:90, sh:90, toe:90, hn:[110, 180], ed:'b'}), b:fr({hip:[110, 86], t:-90, hd:-90, th:90, sh:90, toe:90, hn:[110, 180], ed:'b'}), props:[['wall', 96, 20]],
-    notes:[{f:'b', j:'head', dx:30, dy:-4, t:'Head to the floor, tripod'}]},
-  pike:{a:fr({hip:[104, 112], t:-52, hd:-60, ft:[50, 178], kd:'b', toe:30, hn:[150, 180], ed:'b'}), b:fr({hip:[110, 118], t:-74, hd:-84, ft:[50, 178], kd:'b', toe:30, hn:[150, 180], ed:'b'}),
-    notes:[{f:'b', j:'head', dx:26, dy:-30, t:'Head goes in front of the hands'}]},
-  lateral:{front:1, a:{ua:-80, fa:-80}, b:{ua:-4, fa:0}, eq:'db', notes:[{f:'b', j:'hand', dx:0, dy:-18, t:'Lead with elbows to shoulder height'}]},
-  ytw:{front:1, a:{ua:-70, fa:-70}, b:{ua:45, fa:45}, notes:[{f:'b', j:'hand', dx:0, dy:-14, t:'Thumbs up, squeeze shoulder blades'}]},
-  pullapart:{front:1, a:{ua:-5, fa:-5, hand:'band'}, b:{ua:-2, fa:2}, eq:'band', notes:[{f:'b', j:'hand', dx:0, dy:-18, t:'Band to your chest, arms straight'}]},
-  shrug:{front:1, a:{ua:-88, fa:-90, shr:0}, b:{ua:-88, fa:-90, shr:-8}, eq:'db', notes:[{f:'b', j:'sho', dx:10, dy:-20, t:'Straight up to the ears, pause'}]},
-  facepull:{a:fr({hn:{s:[54, -6]}, ed:'d', cableTo:[214, 58]}), b:fr({hn:{s:[6, -16]}, ed:'b', cableTo:[214, 58]}), eq:'cable', notes:[{f:'b', j:'elb', dx:-34, dy:-12, t:'Pull to your face, elbows high'}]},
-  rowbb:{a:fr({hip:[60, 100], t:28, hd:20, ft:[102, 178], hn:{s:[2, 57]}, ed:'b'}), b:fr({hip:[60, 100], t:30, hd:22, ft:[102, 178], hn:{h:[34, 6]}, ed:'u'}), eq:'bb', guide:{vline:106, label:'Bar stays over midfoot'},
-    notes:[{f:'a', j:'hip', dx:-28, dy:-22, t:'Hinge, back flat'}, {f:'b', j:'elb', dx:-26, dy:-22, t:'Elbows drive back'}, {f:'b', j:'hand', dx:24, dy:20, t:'Pull to your belly'}],
-    bad:{f:'b', o:{t:62, tc:-6}, t:'Standing up to cheat it'}},
-  pendlay:{a:fr({hip:[58, 108], t:8, hd:0, ft:[102, 178], hn:[110, 167], ed:'b'}), b:fr({hip:[58, 108], t:10, hd:2, ft:[102, 178], hn:{h:[40, 10]}, ed:'u'}), eq:'bb', notes:[{f:'a', j:'sho', dx:-8, dy:-26, t:'Back flat to the floor'}, {f:'b', j:'elb', dx:-12, dy:-26, t:'Explode up, set it down each rep'}]},
-  csrow:{a:fr({hip:[64, 132], t:44, ft:[96, 178], hn:{s:[4, 57]}, ed:'b'}), b:fr({hip:[64, 132], t:44, ft:[96, 178], hn:{s:[-20, 34]}, ed:'u'}), eq:'db', props:[['incl', 74, 140, 124, 100]], notes:[{f:'b', j:'elb', dx:-28, dy:-24, t:'Chest stays on the pad'}]},
-  sealrow:{a:fr({hip:[60, 118], t:0, hd:-10, th:180, sh:180, toe:-90, hn:{s:[2, 57]}, ed:'b'}), b:fr({hip:[60, 118], t:0, hd:-10, th:180, sh:180, toe:-90, hn:{s:[-12, 18]}, ed:'u'}), eq:'bb', props:[['bench', 30, 126, 110]],
-    notes:[{f:'b', j:'elb', dx:-14, dy:-26, t:'No body English at all'}]},
-  dbrow:{a:fr({hip:[60, 106], t:6, hd:-4, ft:[96, 178], ft2:[70, 178], hn2:[150, 140], ed2:'b', hn:{s:[2, 57]}, ed:'b'}), b:fr({hip:[60, 106], t:8, hd:-2, ft:[96, 178], ft2:[70, 178], hn2:[150, 140], ed2:'b', hn:{h:[38, 8]}, ed:'u'}),
-    eq:'db1', props:[['bench', 120, 140, 60]], notes:[{f:'b', j:'elb', dx:-22, dy:-24, t:'Elbow to your hip pocket'}]},
-  cablerow:{a:fr({hip:[86, 160], t:96, th:4, sh:-4, toe:80, hn:{s:[58, 6]}, ed:'d', cableTo:[220, 150]}), b:fr({hip:[86, 160], t:90, th:4, sh:-4, toe:80, hn:{s:[12, 34]}, ed:'b', cableTo:[220, 150]}), eq:'cable', props:[['box', 60, 166, 40]],
-    notes:[{f:'b', j:'elb', dx:-30, dy:-12, t:'Chest up, squeeze the shoulder blades'}]},
-  invrow:{a:fr({hip:[116, 164], t:172, hd:176, th:-8, sh:-8, toe:70, hn:[62, 100], ed:'d'}), b:fr({hip:[123, 138], t:155, hd:160, th:-25, sh:-25, toe:70, hn:[62, 100], ed:'d'}), props:[['bar', 40, 76, 100]],
-    notes:[{f:'b', j:'hip', dx:16, dy:-24, t:'Body stiff like a plank'}, {f:'b', j:'sho', dx:-14, dy:-24, t:'Chest to the bar'}]},
-  pullup:{a:fr({}, HANG), b:fr({hip:[100, 108], t:86, th:-96, sh:-104}, HANG), props:[['bar', 60, 170, 34]],
-    notes:[{f:'a', j:'sho', dx:-36, dy:-12, t:'Start from a dead hang'}, {f:'b', j:'head', dx:28, dy:-4, t:'Chin over the bar'}, {f:'b', j:'elb', dx:-30, dy:10, t:'Pull elbows to your ribs'}]},
-  pulldown:{a:fr({hip:[100, 150], t:92, ft:[150, 178], kd:'u', hn:{s:[4, -58]}, ed:'d', cableTo:[106, 18]}), b:fr({hip:[100, 150], t:98, ft:[150, 178], kd:'u', hn:{s:[8, -2]}, ed:'b', cableTo:[106, 18]}), eq:'cable', props:[['box', 76, 156, 46]],
-    notes:[{f:'b', j:'elb', dx:-28, dy:4, t:'Bar to upper chest'}]},
-  hang:{a:fr({}, HANG), b:fr({hip:[104, 151]}, HANG), props:[['bar', 60, 170, 34]], still:1, notes:[{f:'b', j:'sho', dx:-34, dy:-8, t:'Shoulders active, not shrugged'}]},
-  hlr:{a:fr({}, HANG), b:fr({th:-6, sh:-6, toe:0}, HANG), props:[['bar', 60, 170, 34]], notes:[{f:'b', j:'ank', dx:-4, dy:-18, t:'Raise with abs, no swing'}]},
-  muscleup:{a:fr({}, HANG), b:fr({hip:[110, 86], t:84, th:-92, sh:-100, hn:[108, 34], ed:'b'}, HANG), props:[['bar', 60, 170, 34]], notes:[{f:'b', j:'sho', dx:24, dy:-10, t:'Pull high, turn over the bar'}]},
-  ropeclimb:{a:fr({hip:[104, 132], t:92, th:-40, sh:-110, toe:-40, hn:[110, 54], ed:'b'}), b:fr({hip:[104, 100], t:92, th:-80, sh:-100, toe:-40, hn:[110, 54], ed:'b'}), props:[['wall', 112, 10]], notes:[{f:'b', j:'knee', dx:18, dy:-4, t:'Pinch the rope with your feet'}]},
-  curl:{a:fr({ua:-88, fa:-84}), b:fr({ua:-84, fa:92}), eq:'db', notes:[{f:'b', j:'elb', dx:-30, dy:6, t:'Elbows pinned to your sides'}, {f:'b', j:'hand', dx:22, dy:-6, t:'Squeeze at the top'}],
-    bad:{f:'b', o:{t:112, hip:[106, 86], ua:-50}, t:'Swinging it up'}},
-  curlbb:{a:fr({ua:-88, fa:-84}), b:fr({ua:-84, fa:92}), eq:'bbs', notes:[{f:'b', j:'elb', dx:-30, dy:6, t:'Elbows pinned to your sides'}]},
-  preacher:{a:fr({hip:[96, 150], t:80, ft:[140, 178], kd:'u', ua:-40, fa:-38}), b:fr({hip:[96, 150], t:80, ft:[140, 178], kd:'u', ua:-40, fa:70}), eq:'bbs', props:[['incl', 112, 108, 138, 128]],
-    notes:[{f:'a', j:'hand', dx:4, dy:22, t:'All the way down, no bounce'}]},
-  pushdown:{a:fr({ua:-86, fa:10, cableTo:[150, 20]}), b:fr({ua:-86, fa:-88, cableTo:[150, 20]}), eq:'cable', notes:[{f:'b', j:'elb', dx:-30, dy:0, t:'Elbows locked to your sides'}]},
-  ohtri:{a:fr({ua:98, fa:-80}), b:fr({ua:98, fa:94}), eq:'db1', notes:[{f:'a', j:'elb', dx:20, dy:-12, t:'Elbows point up, close to head'}]},
-  wrist:{a:fr({hip:[96, 150], t:76, ft:[150, 178], kd:'u', ua:-50, fa:0, hk:-50}), b:fr({hip:[96, 150], t:76, ft:[150, 178], kd:'u', ua:-50, fa:0, hk:40}), eq:'bbs', notes:[{f:'b', j:'hand', dx:12, dy:-20, t:'Only the wrists move'}]},
-  carry:{a:fr({ft:[124, 178], ft2:[78, 176], toe2:24, hn:{s:[4, 58]}, ed:'b', hn2:{s:[0, 58]}}), b:fr({ft:[84, 176], toe:24, ft2:[122, 178], hn:{s:[0, 58]}, ed:'b', hn2:{s:[4, 58]}}), eq:'db',
-    notes:[{f:'a', j:'head', dx:26, dy:-6, t:'Tall, shoulders back, short steps'}]},
-  plank2:{a:fr({hip:[98, 152], t:10, th:189, sh:189, toe:-70, hn:[140, 178], ed:'u'}), b:fr({hip:[98, 152], t:10, th:189, sh:189, toe:-70, hn:[140, 178], ed:'u'}), still:1, notes:[{f:'b', j:'hand', dx:-6, dy:-26, t:'Weight on the first two knuckles'}]},
-  crunch:{a:fr({hip:[110, 172], t:180, hd:180, ft:[150, 178], kd:'u', hn:{s:[-6, -8]}, ed:'u'}), b:fr({hip:[110, 172], t:146, hd:130, tc:-5, ft:[150, 178], kd:'u', hn:{s:[-6, -8]}, ed:'u'}),
-    notes:[{f:'b', j:'sho', dx:-6, dy:-26, t:'Ribs to hips, slow'}]},
-  hollow:{a:fr({hip:[110, 172], t:172, hd:160, th:6, sh:6, toe:-10, ua:168, fa:168}), b:fr({hip:[110, 174], t:166, hd:156, th:12, sh:12, toe:-10, ua:164, fa:164}), still:1, notes:[{f:'b', j:'hip', dx:-4, dy:-30, t:'Low back pressed to the floor'}]},
-  deadbug:{a:fr({hip:[110, 172], t:180, hd:180, th:90, sh:0, toe:90, ua:90, fa:90}), b:fr({hip:[110, 172], t:180, hd:180, th:90, sh:0, toe:90, th2:10, sh2:4, ua:90, fa:90, ua2:178, fa2:178}),
-    notes:[{f:'b', j:'hip', dx:-10, dy:-30, t:'Back flat, reach long'}]},
-  twist:{a:fr({hip:[104, 168], t:126, ft:[150, 170], kd:'u', toe:20, hn:{s:[30, 10]}, ed:'d'}), b:fr({hip:[104, 168], t:122, ft:[150, 170], kd:'u', toe:20, hn:{s:[10, 22]}, ed:'d'}), notes:[{f:'b', j:'sho', dx:-30, dy:-14, t:'Turn the shoulders, not just the arms'}]},
-  abwheel:{a:fr({hip:[110, 132], t:30, th:-90, sh:180, toe:-90, hn:[132, 172], ed:'d'}), b:fr({hip:[148, 150], t:10, th:220, sh:180, toe:-90, hn:[214, 172], ed:'d'}), props:[['roll', 214, 177, 7]],
-    notes:[{f:'b', j:'hip', dx:-20, dy:-26, t:'Ribs down, don\'t let the hips sag'}]},
-  lsit:{a:fr({hip:[100, 150], t:92, th:0, sh:0, toe:0, hn:[104, 170], ed:'b'}), b:fr({hip:[100, 148], t:92, th:2, sh:2, toe:0, hn:[104, 170], ed:'b'}), still:1, props:[['box', 92, 170, 18]],
-    notes:[{f:'b', j:'knee', dx:6, dy:-22, t:'Push down, shoulders away from ears'}]},
-  dragonflag:{a:fr({hip:[110, 126], t:184, hd:186, th:20, sh:20, toe:20, hn:[52, 122], ed:'u'}), b:fr({hip:[110, 104], t:200, hd:200, th:58, sh:58, toe:58, hn:[52, 122], ed:'u'}), props:[['bench', 46, 128, 100]],
-    notes:[{f:'b', j:'hip', dx:12, dy:4, t:'Body stays straight like a board'}]},
-  vup:{a:fr({hip:[110, 174], t:178, hd:178, th:4, sh:4, toe:0, ua:176, fa:176}), b:fr({hip:[110, 168], t:130, hd:120, th:52, sh:52, toe:52, ua:50, fa:50}), notes:[{f:'b', j:'hand', dx:16, dy:-10, t:'Hands meet toes'}]},
-  pallof:{a:fr({ft:[110, 178], hn:{s:[12, 24]}, ed:'d', cableTo:[36, 120]}), b:fr({ft:[110, 178], hn:{s:[54, 20]}, ed:'d', cableTo:[36, 120]}), eq:'cable', notes:[{f:'b', j:'hand', dx:4, dy:-18, t:'Press out, don\'t let it turn you'}]},
-  getup:{a:fr({hip:[110, 172], t:180, hd:180, ft:[146, 178], kd:'u', hn:{s:[0, -56]}, ed:'b'}), b:fr({hip:[98, 136], t:90, ft:[132, 178], th2:-90, sh2:180, toe2:-90, hn:{s:[0, -57]}, ed:'b'}), eq:'kb',
-    notes:[{f:'b', j:'hand', dx:16, dy:4, t:'Eyes on the bell the whole time'}]},
-  chop:{a:fr({ft:[110, 178], hn:{s:[40, -40]}, ed:'d', hn2:{s:[40, -40]}, cableTo:[210, 24]}), b:fr({t:86, ft:[110, 178], hn:{s:[30, 40]}, ed:'d', hn2:{s:[30, 40]}, cableTo:[210, 24]}), eq:'cable', notes:[{f:'b', j:'hand', dx:16, dy:4, t:'Turn through the hips'}]},
-  necklie:{a:fr({hip:[132, 128], t:180, hd:210, ft:[170, 178], kd:'u', hn:{s:[10, -8]}, ed:'u'}), b:fr({hip:[132, 128], t:180, hd:146, ft:[170, 178], kd:'u', hn:{s:[10, -8]}, ed:'u'}), props:[['bench', 78, 136, 74]],
-    notes:[{f:'b', j:'head', dx:-6, dy:-22, t:'Slow, small range at first'}]},
-  neckext:{a:fr({hip:[82, 128], t:0, hd:-34, th:180, sh:180, toe:-90, hn:{s:[2, 40]}}), b:fr({hip:[82, 128], t:0, hd:22, th:180, sh:180, toe:-90, hn:{s:[2, 40]}}), props:[['bench', 40, 136, 92]],
-    notes:[{f:'b', j:'head', dx:6, dy:-24, t:'Lift the head back, slow'}]},
-  neckside:{front:1, a:{ua:-88, fa:-90, tilt:0}, b:{ua:-88, fa:-90, tilt:-22}, notes:[{f:'b', j:'head', dx:20, dy:-12, t:'Ear toward shoulder, then back'}]},
-  harness:{a:fr({hip:[86, 96], t:46, hd:-30, ft:[108, 178], hn:[122, 116], ed:'d'}), b:fr({hip:[86, 96], t:46, hd:46, ft:[108, 178], hn:[122, 116], ed:'d'}), eq:'harness', props:[['box', 116, 118, 22]],
-    notes:[{f:'b', j:'head', dx:14, dy:-18, t:'Start very light'}]},
-  run:{a:fr({t:80, ft:[136, 170], toe:10, ft2:[58, 158], toe2:40, kd2:'b', hn:{s:[-14, 34]}, ed:'d', hn2:{s:[22, 20]}, ed2:'d'}), b:fr({t:80, ft:[64, 158], toe:40, kd:'b', ft2:[136, 170], toe2:10, hn:{s:[22, 20]}, ed:'d', hn2:{s:[-14, 34]}, ed2:'d'}),
-    notes:[{f:'a', j:'head', dx:24, dy:-4, t:'Tall, light, quick feet'}]},
-  walk:{a:fr({ft:[124, 178], ft2:[78, 176], toe2:20}), b:fr({ft:[84, 176], toe:20, ft2:[122, 178]}), notes:[{f:'a', j:'head', dx:24, dy:-4, t:'Swing the arms, breathe'}]},
-  rowerg:{a:fr({hip:[110, 166], t:68, ft:[152, 176], toe:70, kd:'u', hn:{s:[48, 10]}, ed:'d', cableTo:[230, 150]}), b:fr({hip:[110, 166], t:106, th:-2, sh:-6, toe:80, hn:{s:[12, 30]}, ed:'b', cableTo:[230, 150]}), eq:'cable',
-    notes:[{f:'b', j:'hip', dx:-26, dy:-28, t:'Legs, then back, then arms'}]},
-  rope:{a:fr({ft:[102, 176], toe:12, hn:{s:[14, 44]}, ed:'b'}), b:fr({hip:[100, 80], ft:[102, 170], toe:22, hn:{s:[14, 44]}, ed:'b'}), notes:[{f:'b', j:'ank', dx:22, dy:-12, t:'Small hops on the balls of your feet'}]},
-  fight:{a:fr({hip:[96, 92], t:86, ft:[116, 178], ft2:[72, 176], toe2:24, hn:{s:[22, -6]}, ed:'d', hn2:{s:[14, -4]}, ed2:'d'}), b:fr({hip:[100, 92], t:82, ft:[116, 178], ft2:[72, 176], toe2:30, hn:{s:[58, -2]}, ed:'d', hn2:{s:[14, -4]}, ed2:'d'}),
-    props:[['bag', 168, 50, 90]], notes:[{f:'a', j:'hand2', dx:18, dy:-20, t:'Hands up, chin down'}, {f:'b', j:'hand', dx:-6, dy:-20, t:'Turn the hip into it'}]},
-  kick:{a:fr({hip:[96, 92], t:86, ft:[100, 178], ft2:[72, 176], toe2:24, hn:{s:[20, -6]}, ed:'d'}), b:fr({hip:[94, 94], t:104, ft:[96, 178], th2:8, sh2:2, toe2:0, hn:{s:[16, -4]}, ed:'d'}),
-    props:[['bag', 168, 50, 90]], notes:[{f:'b', j:'knee2', dx:-4, dy:-24, t:'Shin is the weapon: build it slowly'}]},
-  shinroll:{a:fr({hip:[86, 170], t:96, th:30, sh:-55, toe:-40, hn:[124, 140], ed:'d'}), b:fr({hip:[86, 170], t:84, th:30, sh:-55, toe:-40, hn:[142, 158], ed:'d'}), eq:'shinpin',
-    notes:[{f:'b', j:'hand', dx:10, dy:-24, t:'Light pressure, work up over weeks'}]},
-  sledge:{a:fr({hip:[96, 88], t:96, ft:[112, 178], ft2:[78, 176], toe2:20, hn:{s:[-20, -50]}, ed:'u', hn2:{s:[-14, -50]}}), b:fr({hip:[92, 116], t:46, ft:[112, 178], ft2:[78, 176], toe2:20, hn:{s:[30, 36]}, ed:'b', hn2:{s:[24, 40]}}), eq:'hammer',
-    props:[['box', 138, 160, 40]], notes:[{f:'b', j:'hand', dx:-24, dy:24, t:'Slide the top hand down, hips snap'}]},
-  battle:{a:fr({hip:[96, 116], t:80, ft:[116, 178], ft2:[78, 176], hn:{s:[36, -8]}, ed:'d', ropeTo:[220, 178]}), b:fr({hip:[96, 116], t:80, ft:[116, 178], ft2:[78, 176], hn:{s:[36, 34]}, ed:'d', ropeTo:[220, 178]}), eq:'rope',
-    notes:[{f:'b', j:'hip', dx:-30, dy:-10, t:'Sit low, fast waves'}]},
-  sled:{a:fr({hip:[86, 102], t:28, ft:[120, 176], toe:20, ft2:[54, 172], toe2:40, kd2:'b', hn:[148, 110], ed:'d'}), b:fr({hip:[86, 102], t:28, ft:[60, 172], toe:40, kd:'b', ft2:[120, 176], toe2:20, hn:[148, 110], ed:'d'}),
-    props:[['sled', 136]], notes:[{f:'a', j:'hip', dx:-28, dy:-22, t:'Low and long, drive through the floor'}]},
-  bike:{a:fr({hip:[96, 110], t:62, ft:[118, 160], toe:0, ft2:[100, 140], toe2:10, kd2:'f', hn:[148, 106], ed:'d'}), b:fr({hip:[96, 110], t:62, ft:[100, 140], toe:10, ft2:[118, 160], toe2:0, hn:[148, 106], ed:'d'}),
-    props:[['roll', 110, 150, 18], ['box', 86, 116, 18]], notes:[{f:'a', j:'knee', dx:20, dy:-26, t:'Smooth circles'}]},
-  swim:{a:fr({hip:[90, 110], t:2, hd:-6, th:182, sh:182, toe:-90, ua:4, fa:4}), b:fr({hip:[90, 110], t:2, hd:-6, th:178, sh:178, toe:-90, ua:-90, fa:-120}), notes:[{f:'a', j:'hand', dx:-4, dy:-20, t:'Long body, reach'}]},
-  couch:{a:fr({hip:[98, 124], t:96, ft:[140, 178], th2:-90, sh2:90, toe2:180, hn:{h:[24, 4]}}), b:fr({hip:[100, 126], t:100, ft:[140, 178], th2:-86, sh2:90, toe2:180, hn:{h:[24, 4]}}), props:[['wall', 88, 110]], still:1,
-    notes:[{f:'b', j:'hip', dx:-34, dy:-24, t:'Squeeze the back glute, stay tall'}]},
-  pigeon:{a:fr({hip:[100, 168], t:84, th:0, sh:200, toe:-90, th2:190, sh2:184, toe2:-90, hn:[132, 180], ed:'b'}), b:fr({hip:[100, 170], t:40, th:0, sh:200, toe:-90, th2:190, sh2:184, toe2:-90, hn:[150, 180], ed:'b'}),
-    notes:[{f:'b', j:'hip', dx:-24, dy:-24, t:'Square the hips, breathe into it'}]},
-  airplane:{a:fr({hip:[100, 86], t:20, th:-90, sh:-90, th2:190, sh2:190, toe2:-90, hn:{s:[2, 56]}}), b:fr({hip:[100, 86], t:20, th:-90, sh:-90, th2:200, sh2:200, toe2:-90, ua:170, fa:170, hn2:{s:[0, -56]}}),
-    notes:[{f:'b', j:'knee2', dx:-14, dy:-24, t:'Open the hip slowly, stay balanced'}]},
-  roller:{a:fr({hip:[110, 168], t:160, hd:170, ft:[150, 178], kd:'u', hn:{s:[-4, -10]}, ed:'u'}), b:fr({hip:[110, 168], t:176, hd:200, ft:[150, 178], kd:'u', hn:{s:[-4, -10]}, ed:'u'}), props:[['roll', 92, 160, 8]],
-    notes:[{f:'b', j:'sho', dx:-20, dy:-20, t:'Arch over the roller, one spot at a time'}]},
-  ankle:{a:fr({hip:[94, 126], t:92, ft:[126, 178], th2:-90, sh2:180, toe2:-90, hn:{h:[30, 0]}}), b:fr({hip:[104, 126], t:92, ft:[126, 178], th2:-80, sh2:180, toe2:-90, hn:{h:[30, 0]}}),
-    notes:[{f:'b', j:'knee', dx:20, dy:-20, t:'Knee past toes, heel down'}]},
-  catcow:{a:fr({hip:[70, 132], t:0, tc:7, hd:-40, th:-90, sh:180, toe:-90, hn:[126, 180], ed:'b'}), b:fr({hip:[70, 132], t:0, tc:-7, hd:30, th:-90, sh:180, toe:-90, hn:[126, 180], ed:'b'}),
-    notes:[{f:'b', j:'sho', dx:-20, dy:-26, t:'Move one bone at a time'}]},
-  dislocate:{a:fr({hn:{s:[24, 46]}, ed:'d'}), b:fr({hn:{s:[-30, -42]}, ed:'u'}), eq:'stick', notes:[{f:'b', j:'hand', dx:16, dy:-14, t:'Wide grip, arms straight'}]},
-  ninety:{a:fr({hip:[100, 174], t:92, ft:[158, 180], kd:'u', th2:196, sh2:196, toe2:-90, hn:{h:[-12, 0]}}), b:fr({hip:[100, 174], t:58, ft:[158, 180], kd:'u', th2:196, sh2:196, toe2:-90, hn:{h:[-12, 0]}}), still:1,
-    notes:[{f:'b', j:'sho', dx:-10, dy:-24, t:'Tall chest, lean over the front shin'}]},
-  splits:{front:1, a:{ua:-60, fa:-60, legs:16}, b:{ua:-40, fa:-40, legs:62}, still:1, notes:[{f:'b', j:'hip', dx:0, dy:-30, t:'Ease in, never bounce'}]},
-  jacks:{front:1, a:{ua:-80, fa:-80, legs:4}, b:{ua:70, fa:70, legs:24}},
-  grip:{a:fr({ua:-60, fa:-20, hk:0}), b:fr({ua:-60, fa:-20, hk:-6}), eq:'db1', still:1, notes:[{f:'b', j:'hand', dx:16, dy:-14, t:'Crush and hold, then slow open'}]},
-  bucket:{a:fr({hip:[90, 110], t:60, ft:[108, 178], hn:[140, 160], ed:'b'}), b:fr({hip:[90, 110], t:60, ft:[108, 178], hn:[142, 164], ed:'b'}), props:[['bucket', 126, 150]], still:1,
-    notes:[{f:'b', j:'hand', dx:-24, dy:-34, t:'Open, close, twist, keep moving'}]},
-  rollerwr:{a:fr({hn:{s:[54, 8]}, ed:'d', cord:58}), b:fr({hn:{s:[54, 8]}, ed:'d', cord:20}), eq:'roller', notes:[{f:'b', j:'hand', dx:-10, dy:-18, t:'Roll it up, then lower it slow'}]},
-  legpress:{a:fr({hip:[96, 150], t:128, hd:120, ft:[118, 104], kd:'u', toe:40, hn:{h:[4, 2]}, ed:'d'}), b:fr({hip:[96, 150], t:128, hd:120, ft:[158, 82], kd:'u', toe:40, hn:{h:[4, 2]}, ed:'d'}),
-    props:[['incl', 50, 128, 96, 158], ['box', 70, 158, 40]], notes:[{f:'a', j:'knee', dx:16, dy:-24, t:'Low back stays on the pad'}, {f:'b', j:'knee', dx:10, dy:22, t:'Stop just short of locking the knees'}]},
-  legext:{a:fr({hip:[96, 148], t:92, th:0, sh:-88, toe:0, hn:{h:[2, 6]}, ed:'d'}), b:fr({hip:[96, 148], t:92, th:0, sh:-6, toe:80, hn:{h:[2, 6]}, ed:'d'}), props:[['box', 70, 156, 44]],
-    notes:[{f:'b', j:'knee', dx:6, dy:-24, t:'Squeeze the quads for a second at the top'}]},
-  backext:{a:fr({hip:[100, 104], t:-66, hd:-70, th:206, sh:206, toe:-60, hn:{s:[6, 12]}, ed:'b'}), b:fr({hip:[100, 104], t:20, hd:24, th:206, sh:206, toe:-60, hn:{s:[6, 12]}, ed:'b'}),
-    props:[['box', 82, 110, 30]], notes:[{f:'b', j:'hip', dx:-4, dy:-28, t:'Stop when your body is straight, no arching past it'}]},
-  fistplank:{a:fr({}, PLANK), b:fr({}, PLANK), still:1, notes:[{f:'b', j:'hand', dx:14, dy:-18, t:'Weight on the first two knuckles, wrist straight'}]},
+/* ---------------- pose builders: lifts that balance the way a real body has to ---------------- */
+const ARM_L = LEN.ua + LEN.fa + LEN.gr;
+const BAL_X = ANK[0] + 5;   // where your weight sits standing with nothing in your hands
+/* legs from the floor up: shin leaning forward phi degrees, knee bent k degrees */
+function legsAt(phi, k, ank = ANK) {
+  const knee = add(ank, [Math.sin(rad(phi)) * LEN.sh, -Math.cos(rad(phi)) * LEN.sh]);
+  return {knee, hip:add(knee, [Math.sin(rad(phi - k)) * LEN.th, -Math.cos(rad(phi - k)) * LEN.th])};
+}
+const ld = (w, at) => w ? {w, at} : null;
+const atBar = J => J.bar || J.hand;
+/* how the hands and the bar sit for each kind of squat */
+const RACK = {
+  high:{barT:{tr:[1.05, -9.6]}, hn:{bar:1}, el:{tr:[.64, -9]}},
+  front:{barT:{tr:[1.07, 8.4]}, hn:{bar:1}, el:{tr:[.95, 24]}},
+  goblet:{barT:{tr:[.8, 18]}, hn:{bar:1}, el:{tr:[.5, 14]}},
+  none:{hn:{s:[60, 2]}},
+  hips:{hn:{h:[6, 4]}},
 };
-/* front view, for side-to-side moves */
-function frontFigure(P, heat) {
-  const c = s => heat[s] === 'p' ? 'fm hot' : heat[s] === 's' ? 'fm warm' : 'fm';
-  const cx = 120, hipY = 92, shY = 40 + (P.shr || 0), sw = 18, hw = 9, tilt = P.tilt || 0, lg = P.legs || 4;
-  const o = [];
-  const legPts = s => { const k = add([cx + s * hw, hipY], vec(-90 + s * lg, LEN.th)); const a = add(k, vec(-90 + s * lg, LEN.sh)); return [k, a]; };
-  const [kR, aR] = legPts(1), [kL, aL] = legPts(-1);
-  const floorY = Math.max(aR[1], aL[1]) + 6, dy = FLOOR - floorY;
-  const T = p => [p[0], p[1] + dy];
-  const hipR = T([cx + hw, hipY]), hipL = T([cx - hw, hipY]), shR = T([cx + sw, shY]), shL = T([cx - sw, shY]);
-  o.push(`<path class="${c('to')}" d="M${pt(T([cx - sw - 3, shY - 2]))}L${pt(T([cx + sw + 3, shY - 2]))}L${pt(T([cx + hw + 7, hipY + 4]))}L${pt(T([cx - hw - 7, hipY + 4]))}Z"/>`);
-  o.push(limb(hipR, T(kR), 15, 15, 10, c('th')) + limb(T(kR), T(aR), 10, 11, 6, c('sh')) + limb(hipL, T(kL), 15, 15, 10, c('th')) + limb(T(kL), T(aL), 10, 11, 6, c('sh')));
-  o.push(`<rect class="fm" x="${f1(T(aR)[0] - 3)}" y="${f1(T(aR)[1])}" width="10" height="6" rx="3"/><rect class="fm" x="${f1(T(aL)[0] - 7)}" y="${f1(T(aL)[1])}" width="10" height="6" rx="3"/>`);
-  const nk = T([cx, shY - 8]), hd = add(nk, vec(90 + tilt, 12));
-  o.push(limb(T([cx, shY]), add(nk, vec(90 + tilt, 2)), 9, 9, 8, c('nk')) + `<circle class="fm hd" cx="${f1(hd[0])}" cy="${f1(hd[1])}" r="${LEN.head}"/>`);
-  const arm = (s, sh) => { const e = add(sh, vec(s > 0 ? P.ua : 180 - P.ua, LEN.ua)), w = add(e, vec(s > 0 ? P.fa : 180 - P.fa, LEN.fa)); return [e, w]; };
-  const [eR, wR] = arm(1, shR), [eL, wL] = arm(-1, shL);
-  o.push(limb(shR, eR, 10, 10, 7, c('ua')) + limb(eR, wR, 7, 7, 5, c('fa')) + limb(shL, eL, 10, 10, 7, c('ua')) + limb(eL, wL, 7, 7, 5, c('fa')));
-  o.push(`<circle class="${c('so')}" cx="${f1(shR[0])}" cy="${f1(shR[1])}" r="7"/><circle class="${c('so')}" cx="${f1(shL[0])}" cy="${f1(shL[1])}" r="7"/>`);
-  o.push(`<circle class="${c('hip')}" cx="${cx}" cy="${f1(hipY + dy)}" r="10"/>`);
-  o.push(`<g class="bones"><line class="fb" x1="${cx}" y1="${f1(hipY + dy)}" x2="${cx}" y2="${f1(shY + dy)}"/><line class="fb" x1="${f1(shL[0])}" y1="${f1(shL[1])}" x2="${f1(shR[0])}" y2="${f1(shR[1])}"/></g>`);
-  const J = {hand:wR, hand2:wL, sho:shR, head:hd, hip:[cx, hipY + dy], elb:eR, knee:T(kR), ank:T(aR)};
-  return {svg:o.join(''), J};
+/* a squat at knee bend k and shin angle phi; the trunk leans as far as it must to keep the weight over midfoot */
+function squatPose(k, phi, mode = 'high', o = {}) {
+  const {hip} = legsAt(phi, k);
+  const base = Object.assign({hip, ft:ANK}, RACK[mode], o);
+  const w = o.w ?? (mode === 'none' || mode === 'hips' ? 0 : mode === 'goblet' ? .3 : .8);
+  const goal = w ? MID_X - .5 : BAL_X;
+  const t = solve(tt => comOf(joints(Object.assign({}, base, {t:tt})), ld(w, atBar))[0] - goal, 10, 100);
+  return Object.assign(base, {t, hd:o.hd ?? t + 8});
 }
-function frontEq(eq, J) {
-  if (!eq) return '';
-  const db = c => `<rect class="eq" x="${f1(c[0] - 6)}" y="${f1(c[1] - 6)}" width="12" height="12" rx="3"/>`;
-  if (eq === 'db') return db(J.hand) + db(J.hand2);
-  if (eq === 'band') return `<line class="eq-band" x1="${f1(J.hand2[0])}" y1="${f1(J.hand2[1])}" x2="${f1(J.hand[0])}" y2="${f1(J.hand[1])}"/>`;
-  return '';
+/* bent over with the arms hanging straight down (rows): trunk at alpha above the floor, knee bend k; the shins move so you balance */
+function bentPose(alpha, k, o = {}) {
+  const mk = phi => Object.assign({hip:legsAt(phi, k).hip, ft:ANK, t:alpha, hd:alpha + 10, hn:{s:[0, ARM_L - .6]}, barH:1}, o);
+  const phi = solve(ph => comOf(joints(mk(ph)), ld(o.w ?? .45, atBar))[0] - (MID_X - .5), -20, 40);
+  return mk(phi);
 }
-/* one frame of a pattern, as SVG pieces, plus where every joint is */
+/* the front of the near leg at height y */
+function legFrontX(J, y) {
+  const L = legShapes(J.hip, J.knee, J.ank, J.fd), pts = L.thigh.slice(0, 15).concat(L.shank.slice(0, 15));
+  let best = -1e9;
+  for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], b = pts[i + 1]; if ((a[1] - y) * (b[1] - y) <= 0 && a[1] !== b[1]) best = Math.max(best, a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1])); }
+  return best;
+}
+/* a hinge where the bar hangs from straight arms and slides down the legs (Romanian deadlift, stiff-leg): knee bend k, bar at height barY */
+function slidePose(k, barY, o = {}) {
+  const mk = phi => {
+    const hip = legsAt(phi, k).hip, base = Object.assign({hip, ft:ANK}, o);
+    /* trunk angle where arms hang straight down to barY */
+    const t = solve(tt => { const J = joints(Object.assign({}, base, {t:tt})); return J.sho[1] + ARM_L - .6 - barY; }, 92, -10);
+    const J = joints(Object.assign({}, base, {t}));
+    return Object.assign(base, {t, hd:t + 10, hn:[legFrontX(J, barY) + 1.6, barY], barH:1});
+  };
+  const phi = solve(ph => comOf(joints(mk(ph)), ld(o.w ?? .6, atBar))[0] - (MID_X - .5), -14, 30);
+  return mk(phi);
+}
+/* deadlift start, worked out the way a coach sets it up: bar over midfoot, shins touching it, shoulder blades just past it, arms straight */
+function pullStart(barY = FLOOR - PLATE_R, o = {}) {
+  const shin = LEN.sh * (ANK[1] - barY) / LEN.sh;
+  const phi = Math.atan2(MID_X - 1.4 - 3.4 - ANK[0], ANK[1] - barY) * 180 / Math.PI;
+  const knee = add(ANK, [Math.sin(rad(phi)) * LEN.sh, -Math.cos(rad(phi)) * LEN.sh]);
+  const sx = MID_X + (o.ahead ?? 3.5), sho = [sx, barY - Math.sqrt((ARM_L - .6) ** 2 - (sx - MID_X) ** 2)];
+  const d = dist(knee, sho), a = (LEN.th ** 2 - LEN.tr ** 2 + d * d) / (2 * d), hh = Math.sqrt(Math.max(0, LEN.th ** 2 - a * a));
+  const u = nrm(sub2(sho, knee)), base = add(knee, mul(u, a));
+  const c1 = add(base, mul([-u[1], u[0]], hh)), c2 = add(base, mul([u[1], -u[0]], hh));
+  const hip = c1[0] < c2[0] ? c1 : c2, t = angOf(hip, sho);
+  void shin;
+  return Object.assign({hip, ft:ANK, t, hd:t + 16, hn:[MID_X, barY], barH:1}, o);
+}
+/* standing tall with the bar against the thighs */
+function lockout(o = {}) {
+  const hip = legsAt(1, 2).hip, t = o.t ?? 93, J = joints({hip, ft:ANK, t});
+  const x = legFrontX(J, J.sho[1] + 60) + 1.6, y = J.sho[1] + Math.sqrt((ARM_L - .6) ** 2 - (x - J.sho[0]) ** 2);
+  return Object.assign({hip, ft:ANK, t, hd:t - 2, hn:[legFrontX(J, y) + 1.6, y], barH:1}, o);
+}
+/* standing tall, weight in balance */
+function standPose(o = {}) {
+  const mk = x => Object.assign({hip:[x, ANK[1] - LEN.sh - LEN.th + .4], ft:ANK, t:90, ua:-91, fa:-88}, o);
+  const x = solve(xx => comOf(joints(mk(xx)), o.w ? ld(o.w, o.at || atBar) : null)[0] - (o.w ? MID_X - .5 : BAL_X), 80, 125);
+  return mk(x);
+}
+/* lying on a flat bench, head to the left: the upper back and glutes on the pad, a small arch, feet planted behind the knees */
+const LIE_HIP = [126, BENCH_TOP - 10.2];
+const LIE = {hip:LIE_HIP, t:180, tc:-2.4, hd:176, ft:[160, ANK[1]]};
+/* hanging from a bar at (x, y) */
+const HANG_Y = FLOOR - 16 - (ARM_L + LEN.tr + LEN.th + LEN.sh);
+const hangPose = (x, y, o = {}) => Object.assign({hip:[x - 3, y + ARM_L - 1 + LEN.tr], t:93, hd:96, ft:[x + 4, y + ARM_L + LEN.tr + LEN.th + LEN.sh - 3], pf:30, hn:[x, y]}, o);
+/* face down on the hands (push-up, plank): hands at x on the floor, arms straight under the shoulders, a straight line to the heels */
+function proneLine(hx, o = {}) {
+  const hand = [hx, FLOOR - 4.6], sho = [hx - 1.5, hand[1] - (o.arm ?? ARM_L - .6)];
+  const mk = b => { const hip = add(sho, vec(b + 180, LEN.tr)); const ank = add(hip, vec(b + 180 + (o.pike || 0), LEN.th + LEN.sh - .5)); return {hip, ank}; };
+  const b = solve(bb => mk(bb).ank[1] - (FLOOR - 11.5), -2, 60);
+  const {hip, ank} = mk(b);
+  return Object.assign({hip, t:b, hd:b - 6, ft:ank, pf:-2, hn:hand}, o);
+}
+/* sitting on a box or bench whose top is at y */
+const seatPose = (x, y, o = {}) => Object.assign({hip:[x, y - 10], t:90, ft:[x + 40, ANK[1]]}, o);
+
+/* ---------------- every movement pattern ---------------- */
+const PATTERNS = {};
+const def = (id, p) => { PATTERNS[id] = p; };
+const NOTE = (f, j, dx, dy, t) => ({f, j, dx, dy, t});
+const BAR_MID = {vline:MID_X, label:'Bar over midfoot'};
+
+/* ---- squats ---- */
+def('squat', {a:squatPose(6, 2), b:squatPose(128, 36), eq:'bbBack', guides:[BAR_MID],
+  notes:[NOTE('a', 'head', 30, -6, 'Big breath, brace'), NOTE('b', 'knee', 26, -22, 'Knees out over toes'), NOTE('b', 'hip', -30, 20, 'Hip crease below the knee')],
+  bad:{f:'b', o:P => { const q = squatPose(128, 36, 'high', {tc:7}); return {t:q.t - 20, tc:7, hd:q.t - 6, barT:{tr:[1.05, -9.6]}}; }, t:'Chest dropping and back rounding'}});
+def('rowbb', {a:bentPose(24, 24), b:Object.assign(bentPose(24, 24), {hn:{tr:[.56, 13.6]}, hd:30}), eq:'bb',
+  guides:[{angle:['hip', 'sho'], label:'Back {d}° off the floor', show:0}],
+  notes:[NOTE('a', 'hip', -30, -20, 'Hinge until your back is 20 to 45 degrees off the floor'), NOTE('b', 'elb', -10, -30, 'Drive elbows back past your body'), NOTE('b', 'hand', 26, 18, 'Bar touches your upper belly')],
+  bad:{f:'b', o:P => Object.assign({}, bentPose(58, 12), {hn:{tr:[.5, 13.4]}, tc:5}), t:'Standing up and rounding to cheat it'}});
+def('hinge', {a:pullStart(), b:lockout(), eq:'bb', guides:[BAR_MID],
+  notes:[NOTE('a', 'sho', 4, -30, 'Shoulder blades over the bar'), NOTE('a', 'hip', -30, -22, 'Hips above knees, back flat'), NOTE('b', 'hip', -32, 6, 'Stand tall, squeeze glutes')],
+  bad:{f:'a', o:{tc:8, hd:20}, t:'Rounded back'}});
+def('rdl', {a:lockout(), b:slidePose(20, FLOOR - 52), eq:'bb', guides:[BAR_MID],
+  notes:[NOTE('b', 'hip', -30, -22, 'Push hips back'), NOTE('b', 'knee', 24, 16, 'Soft knees, not a squat'), NOTE('b', 'sho', 6, -30, 'Long flat back')],
+  bad:{f:'b', o:{tc:8, hd:-30}, t:'Rounded back'}});
+def('bench', {a:Object.assign({}, LIE, {hn:{s:[0, -ARM_L + 1.4]}, el:{s:[0, -ARM_L + 1.4 + LEN.fa + LEN.gr]}, barH:1}),
+  b:Object.assign({}, LIE, {hn:{tr:[.7, 14.2]}, el:{tr:[.7, -20]}, barH:1}), eq:'bb', props:[['bench', 46, BENCH_TOP, 112]],
+  guides:[{path:'bar', label:'Bar path', at:16, dx:10, dy:-2}],
+  notes:[NOTE('b', 'elb', -26, 12, 'Elbows about 45 degrees from your sides'), NOTE('b', 'hand', 16, -24, 'Touch the low chest'), NOTE('a', 'ank', -6, -36, 'Feet planted, drive the floor')],
+  bad:{f:'b', o:{hn:{tr:[1.02, 14]}, el:{tr:[1.02, -22]}, hip:[126, BENCH_TOP - 22], t:186}, t:'Bar to the neck, hips off the bench'}});
+def('ohp', {a:standPose({w:.5, hn:{tr:[1.03, 9.6]}, el:{tr:[.82, 22]}, barH:1, t:92, hd:100}),
+  b:standPose({w:.5, hn:{s:[0, -ARM_L + 1.4]}, el:{s:[0, -ARM_L + 1.4 + LEN.fa + LEN.gr]}, barH:1, t:90, hd:88}), eq:'bb',
+  guides:[{path:'bar', label:'Straight up', at:8, dx:10, dy:0}],
+  notes:[NOTE('a', 'hand', 26, 8, 'Bar on front delts, forearms vertical'), NOTE('b', 'head', 26, -4, 'Head through at the top'), NOTE('a', 'hip', -34, 6, 'Glutes tight, no lean back')],
+  bad:{f:'b', o:{t:108, hd:112}, t:'Leaning way back'}});
+def('pullup', {a:hangPose(104, HANG_Y), b:hangPose(104, HANG_Y, {hip:[103, HANG_Y + 14 + LEN.tr], hd:96, ft:[110, HANG_Y + 14 + LEN.tr + LEN.th + LEN.sh - 4], el:{s:[-5, 23]}}), props:[['bar', 70, 140, HANG_Y]],
+  notes:[NOTE('a', 'sho', -34, -12, 'Start from a dead hang'), NOTE('b', 'head', 28, -6, 'Chin over the bar'), NOTE('b', 'elb', -30, 10, 'Pull elbows to your ribs')]});
+def('pushup', {a:proneLine(150), b:Object.assign(proneLine(150, {arm:16}), {el:{s:[-14, 12]}}),
+  notes:[NOTE('a', 'hip', -6, -30, 'One straight line, head to heels'), NOTE('b', 'elb', -12, -26, 'Elbows back about 45 degrees, not flared')],
+  bad:{f:'a', o:P => { const q = proneLine(150); return {hip:add(q.hip, [0, 12]), tc:-6}; }, t:'Hips sagging'}});
+
+/* ---- more builders ---- */
+const SUP_Y = FLOOR - 10;          // hip height lying on the floor
+const KNEE_Y = FLOOR - 5.5;        // knee resting on the floor
+/* lying face up on the floor, head to the left, knees up */
+const supine = (o = {}) => Object.assign({hip:[116, SUP_Y], t:180, hd:180, ft:[154, ANK[1]], ua:-2, fa:-2}, o);
+/* kneeling tall on both knees at x, thigh and trunk leaning a degrees (90 = straight up) */
+function kneelLine(x, a, o = {}) {
+  const knee = [x, KNEE_Y], hip = add(knee, vec(a, LEN.th));
+  return Object.assign({hip, t:a, hd:a, th:a + 180, sh:180, fd:-168}, o);
+}
+/* hands and knees: knees under the hips, hands under the shoulders */
+function allFours(kx, o = {}) {
+  const hip = [kx, KNEE_Y - LEN.th], hy = FLOOR - 4.6;
+  const t = solve(tt => (add(hip, vec(tt, LEN.tr))[1] + ARM_L - .8) - hy, -30, 40);
+  const sho = add(hip, vec(t, LEN.tr));
+  return Object.assign({hip, t, hd:t + 4, th:-90, sh:180, fd:-168, hn:[sho[0] + 1, hy]}, o);
+}
+/* on the forearms (plank): elbows under the shoulders */
+function proneElbow(ex, o = {}) {
+  const el = [ex, FLOOR - 4.6], sho = [ex - 1, el[1] - LEN.ua - 1];
+  const mk = b => { const hip = add(sho, vec(b + 180, LEN.tr)); return {hip, ank:add(hip, vec(b + 180, LEN.th + LEN.sh - .5))}; };
+  const b = solve(bb => mk(bb).ank[1] - (FLOOR - 11.5), -2, 40), {hip, ank} = mk(b);
+  return Object.assign({hip, t:b, hd:b - 4, ft:ank, pf:-2, el, hn:[ex + LEN.fa + 2, FLOOR - 4]}, o);
+}
+/* a straight body from a fixed point, pointing at angle a: returns hip and trunk angle (legs hang behind on the same line) */
+function lineFrom(base, a, fromFeet) {
+  if (fromFeet) { const hip = add(base, vec(a, LEN.th + LEN.sh)); return {hip, t:a, ft:base}; }
+  const hip = add(base, vec(a, LEN.tr)); return {hip, t:a + 180};
+}
+/* a hinge with the bar on your back (good morning): trunk at alpha, knees soft */
+function gmPose(alpha, k) {
+  const mk = phi => Object.assign({hip:legsAt(phi, k).hip, ft:ANK, t:alpha, hd:alpha + 14}, RACK.high);
+  const phi = solve(ph => comOf(joints(mk(ph)), ld(.5, atBar))[0] - (MID_X - .5), -20, 40);
+  return mk(phi);
+}
+/* standing on one leg, the other leg reaching back in line with the trunk */
+function oneLeg(alpha, o = {}) {
+  const mk = x => { const hip = [x, ANK[1] - LEN.sh - LEN.th + .6 + (90 - alpha) * .02]; return Object.assign({hip, ft:ANK, t:alpha, hd:alpha + 8, th2:alpha + 180, sh2:alpha + 180, pf2:-60, hn:{s:[0, ARM_L - .6]}}, o); };
+  const x = solve(xx => comOf(joints(mk(xx)), ld(o.w ?? .15, atBar))[0] - (ANK[0] + 6), 40, 140);
+  return mk(x);
+}
+/* hinging over to grab handles at your sides at height y, arms hanging straight (trap bar) */
+function gripAt(y, k) {
+  const mk = phi => { const hip = legsAt(phi, k).hip, t = solve(tt => add(hip, vec(tt, LEN.tr))[1] + ARM_L - .6 - y, 92, 0); return {hip, ft:ANK, t, hd:t + 18, hn:{s:[0, ARM_L - .6]}, barH:1}; };
+  const phi = solve(ph => { const P = mk(ph); return joints(P).sho[0] - (MID_X - 2); }, -10, 45);
+  return mk(phi);
+}
+/* the back pad of a bench under a trunk lying at angle t from hip */
+function padUnder(P, off = 9.5, ext = 4) {
+  const J = joints(P), d = nrm(sub2(J.sho, J.hip)), back = mul(trunkAnt(d), -off);
+  const a = add(add(J.hip, back), mul(d, -6)), b = add(add(J.sho, back), mul(d, ext));
+  return ['incl', f1(a[0]), f1(a[1]), f1(b[0]), f1(b[1])];
+}
+const stride = (front, back, o = {}) => Object.assign({ft:front, ft2:back, pf2:back[1] < ANK[1] - 1 ? 40 : 30}, o);
+
+/* ---- squats and legs ---- */
+def('fsquat', {a:squatPose(6, 2, 'front'), b:squatPose(128, 32, 'front'), eq:'bbFront', guides:[BAR_MID],
+  notes:[NOTE('a', 'elb', 22, -14, 'Elbows high, bar on your shoulders'), NOTE('b', 'sho', -32, -8, 'Chest tall the whole way'), NOTE('b', 'knee', 26, -22, 'Knees travel forward, that\'s fine')],
+  bad:{f:'b', o:P => ({t:P.t - 18, el:{tr:[.9, 10]}, barT:{tr:[1.06, 9]}}), t:'Elbows dropping, bar rolling forward'}});
+def('goblet', {a:squatPose(6, 2, 'goblet'), b:squatPose(132, 32, 'goblet'), eq:'kbChest',
+  notes:[NOTE('a', 'hand', 24, -6, 'Bell tight to your chest'), NOTE('b', 'elb', 16, 18, 'Elbows inside the knees'), NOTE('b', 'hip', -30, 16, 'Sit between your heels')]});
+def('bwsquat', {a:squatPose(6, 2, 'none', {hn:{s:[2, ARM_L - .8]}}), b:squatPose(124, 30, 'none'),
+  notes:[NOTE('b', 'hand', 0, -22, 'Arms forward to balance'), NOTE('b', 'knee', 24, 18, 'Knees follow your toes'), NOTE('b', 'hip', -30, 16, 'Thighs to parallel or lower')]});
+{ const bb = squatPose(100, 18), Jb = joints(bb);
+  def('boxsquat', {a:squatPose(6, 2), b:bb, eq:'bbBack', props:[['box', f1(Jb.hip[0] - 24), f1(Jb.hip[1] + 9.5), 30]], guides:[BAR_MID],
+    notes:[NOTE('b', 'hip', -36, -10, 'Sit back, touch the box, don\'t flop'), NOTE('b', 'ank', 22, -16, 'Shins close to vertical')]}); }
+{ const hip = [ANK[0] - LEN.th + 1, ANK[1] - LEN.sh + 1];
+  def('wallsit', {a:{hip, ft:ANK, t:91, hd:92, ua:-88, fa:-88}, b:{hip, ft:ANK, t:91, hd:92, ua:-88, fa:-88}, still:1, props:[['wall', f1(hip[0] - 13), 0]],
+    notes:[NOTE('b', 'hip', -4, 22, 'Thighs flat, knees over ankles'), NOTE('b', 'sho', -30, -6, 'Whole back on the wall')]}); }
+def('horse', {front:1, a:{legs:26, kn:0, ua:-60, fa:-140}, b:{legs:44, kn:44, ua:-60, fa:-140}, still:1,
+  notes:[NOTE('b', 'knee', 16, -14, 'Knees push out over your toes'), NOTE('b', 'hip', 0, -40, 'Back straight, sit down')]});
+def('deepsquat', {a:squatPose(150, 40, 'none', {hn:{s:[40, 26]}}), b:squatPose(150, 40, 'none', {hn:{s:[40, 26]}}), still:1,
+  notes:[NOTE('b', 'hip', -30, 10, 'Heels down, relax into the bottom'), NOTE('b', 'elb', 6, 24, 'Elbows press the knees out')]});
+{ const sx = (sh, lean) => { const knee = add(ANK, vec(90 - sh, LEN.sh)), hip = add(knee, vec(90 + lean, LEN.th)); return {hip, ft:ANK, t:90 + lean, hd:90 + lean - 6, pf:sh * .7, hn:{s:[22, 16]}}; };
+  def('sissy', {a:sx(2, 1), b:sx(58, 28),
+    notes:[NOTE('b', 'knee', 20, 4, 'Knees forward, heels come up'), NOTE('b', 'hip', -30, -14, 'Hips stay open, one line knee to head')]}); }
+{ const lb = {hip:[92, 124], t:88, hd:90, ft:[132, ANK[1]], ft2:[54, ANK[1] - 4], pf2:62, hn:{s:[0, ARM_L - .6]}};
+  def('lunge', {a:Object.assign(standPose(), {ft2:ANK, hn:{s:[0, ARM_L - .6]}}), b:lb, eq:'db',
+    notes:[NOTE('b', 'knee2', -20, 16, 'Back knee kisses the floor'), NOTE('b', 'knee', 22, -18, 'Front knee over the ankle'), NOTE('b', 'sho', -30, -10, 'Torso tall')]}); }
+def('bss', {a:{hip:[96, 88], t:86, hd:88, ft:[118, ANK[1]], ft2:[42, BENCH_TOP - 6], fd2:-170, hn:{s:[0, ARM_L - .6]}},
+  b:{hip:[90, 128], t:80, hd:84, ft:[120, ANK[1]], ft2:[42, BENCH_TOP - 6], fd2:-170, hn:{s:[0, ARM_L - .6]}}, eq:'db', props:[['bench', 6, BENCH_TOP, 44]],
+  notes:[NOTE('b', 'knee', 22, -18, 'Front shin close to vertical'), NOTE('b', 'hip', -30, -18, 'Slight lean, sink straight down'), NOTE('a', 'ank2', -4, -26, 'Laces flat on the bench')]});
+{ const top = FLOOR - 46;
+  def('stepup', {a:{hip:[92, 106], t:84, hd:88, ft:[124, top - ANK_H], ft2:[84, ANK[1]], pf2:34, hn:{s:[0, ARM_L - .6]}},
+    b:{hip:[120, top - ANK_H - LEN.th - LEN.sh + .6], t:90, hd:90, ft:[123, top - ANK_H], ft2:[112, top - 26], pf2:40, hn:{s:[0, ARM_L - .6]}}, eq:'db', props:[['box', 104, top, 50]],
+    notes:[NOTE('a', 'knee', 20, -20, 'Whole foot on the box'), NOTE('b', 'hip', -34, -4, 'Drive through the front heel, no push-off')]}); }
+
+/* ---- hinges ---- */
+def('trapdl', {a:gripAt(FLOOR - 30, 74), b:Object.assign(lockout(), {hn:{s:[0, ARM_L - .6]}}), eq:'bb',
+  notes:[NOTE('a', 'hip', -32, -16, 'Sit a little lower than a deadlift'), NOTE('a', 'sho', 10, -30, 'Chest up, arms long'), NOTE('b', 'hip', -32, 6, 'Stand tall, squeeze glutes')]});
+{ const s = slidePose(14, FLOOR - 64);
+  def('rack', {a:s, b:lockout(), eq:'bb', props:[['rack', MID_X + 14, FLOOR - 64 - 20]], guides:[BAR_MID],
+    notes:[NOTE('a', 'sho', 6, -30, 'Shoulders slightly in front of the bar'), NOTE('a', 'hip', -30, -20, 'Back flat, lats tight'), NOTE('b', 'hip', -32, 6, 'Finish tall, don\'t lean back')]}); }
+def('gm', {a:squatPose(6, 2), b:gmPose(24, 18), eq:'bbBack', guides:[{angle:['hip', 'sho'], label:'Back {d}° off the floor', show:1}],
+  notes:[NOTE('b', 'hip', -30, -20, 'Hips back, back flat'), NOTE('b', 'knee', 24, 16, 'Soft knees')],
+  bad:{f:'b', o:{tc:8, hd:0}, t:'Rounded back'}});
+def('slrdl', {a:oneLeg(88, {th2:-92, sh2:-92, pf2:20}), b:oneLeg(10), eq:'db1',
+  notes:[NOTE('b', 'ank2', -4, -26, 'Back leg and chest move as one'), NOTE('b', 'knee', 22, 10, 'Standing knee soft'), NOTE('b', 'hip', -4, -30, 'Hips square to the floor')]});
+def('swing', {a:{hip:[66, 112], t:30, hd:20, ft:ANK, hn:[98, 146]}, b:standPose({w:.2, hn:{s:[ARM_L - 1, 4]}}), eq:'kb',
+  notes:[NOTE('a', 'hip', -28, -20, 'Hike it back high between your legs'), NOTE('b', 'hip', -32, 6, 'Snap the hips, arms just guide'), NOTE('b', 'hand', 2, -22, 'Float to chest height')]});
+{ const hipT = [116, BENCH_TOP - 8], tT = angOf(hipT, [62, BENCH_TOP - 4]), hipB = [104, 164], tB = angOf(hipB, [62, BENCH_TOP - 4]);
+  const th = (hip, t) => ({hip, t, hd:t - 34, ft:[hip[0] + LEN.th - 2, ANK[1]], hn:{h:[3, -7]}, barH:1, ua:0, fa:0});
+  def('thrust', {a:th(hipB, tB), b:th(hipT, tT), eq:'bb', props:[['bench', 20, BENCH_TOP, 44]],
+    notes:[NOTE('b', 'knee', 4, -28, 'Shins vertical at the top'), NOTE('b', 'head', -14, -26, 'Chin tucked, ribs down'), NOTE('b', 'hip', -4, 30, 'Squeeze glutes, don\'t arch')],
+    bad:{f:'b', o:{hd:tT, tc:-6}, t:'Arching the low back to fake the lockout'}}); }
+def('bridge', {a:supine({ua:-4, fa:-4}), b:supine({hip:[118, 150], t:angOf([118, 150], [66, FLOOR - 10]), hd:180, ua:-14, fa:-10}),
+  notes:[NOTE('b', 'hip', 4, -26, 'Squeeze glutes at the top'), NOTE('b', 'sho', -6, -24, 'Ribs down, no arching')]});
+{ const lc = sh => ({hip:[62, BENCH_TOP - 9.5], t:2, hd:-8, th:180, sh, fd:sh - 90, hn:{s:[8, 18]}});
+  def('legcurl', {a:lc(178), b:lc(84), props:[['bench', 14, BENCH_TOP, 132]],
+    notes:[NOTE('b', 'ank', 14, -8, 'Hips stay down on the pad'), NOTE('a', 'knee', -6, -24, 'All the way straight, slow')]}); }
+def('nordic', {a:kneelLine(80, 90, {hn:{s:[10, 22]}}), b:kneelLine(80, 28, {hn:{s:[26, 30]}}), props:[['roll', 40, KNEE_Y - 8, 6]],
+  notes:[NOTE('b', 'hip', -16, -30, 'Lower as slow as you can, hips straight'), NOTE('b', 'hand', 14, -10, 'Catch yourself, push back up')],
+  bad:{f:'b', o:P => kneelLine(80, 60, {t:20, hd:16, hn:{s:[26, 30]}}), t:'Bending at the hips to cheat it'}});
+def('revnordic', {a:kneelLine(100, 90, {hn:{h:[2, 4]}}), b:kneelLine(100, 120, {hn:{h:[-2, 4]}}),
+  notes:[NOTE('b', 'sho', -32, -6, 'Lean back as one straight line'), NOTE('b', 'knee', 6, -24, 'Feel it in the front of the thighs')]});
+{ const cv = (rise, fd) => { const ft = [101, FLOOR - 8 - ANK_H - rise]; return Object.assign({hip:[100, ft[1] - LEN.sh - LEN.th + .6], ft, fd, t:90, hd:90}, RACK.high); };
+  def('calf', {a:cv(2, 22), b:cv(14, -40), eq:'bbBack', props:[['step', 108, 8, 34]],
+    notes:[NOTE('a', 'ank', -26, -2, 'Heels drop below the step'), NOTE('b', 'ank', -26, -6, 'All the way up, pause')]}); }
+{ const sc = (rise, fd) => ({hip:[80, FLOOR - 46 - 10], t:90, hd:90, ft:[124, ANK[1] - rise], fd, hn:{h:[44, -4]}});
+  def('scalf', {a:sc(0, 8), b:sc(10, -38), eq:'', props:[['box', 56, FLOOR - 46, 40]],
+    notes:[NOTE('b', 'ank', 18, -22, 'Slow up, slow down'), NOTE('b', 'knee', 4, -22, 'Weight on top of the knees')]}); }
+{ const tb = fd => ({hip:[82, 84], t:97, hd:94, ft:[108, ANK[1]], fd, ua:-94, fa:-92});
+  def('tib', {a:tb(0), b:tb(32), props:[['wall', 66, 0]], notes:[NOTE('b', 'ank', 24, -18, 'Pull toes to shins'), NOTE('b', 'sho', -28, -4, 'Back on the wall, heels close')]}); }
+
+/* ---- pushing ---- */
+{ const P0 = {hip:[124, 128], t:146, hd:150, ft:[160, ANK[1]]};
+  def('incline', {a:Object.assign({}, P0, {hn:{s:[0, -ARM_L + 1.4]}, barH:1}), b:Object.assign({}, P0, {hn:{tr:[.96, 13.5]}, el:{tr:[.86, -16]}, barH:1}), eq:'bb', props:[padUnder(P0, 9.5, 10), ['box', 104, 134, 30]],
+    guides:[{path:'bar', label:'Bar path', at:16, dx:10, dy:0}],
+    notes:[NOTE('b', 'hand', 18, -16, 'Touch the upper chest'), NOTE('b', 'elb', -10, 26, 'Elbows under the bar'), NOTE('a', 'ank', -4, -34, 'Feet planted')]}); }
+{ const P0 = supine({hip:[124, SUP_Y], ft:[160, ANK[1]]}); delete P0.ua; delete P0.fa;
+  def('floorpress', {a:Object.assign({}, P0, {hn:{s:[0, -ARM_L + 1.4]}, barH:1}), b:Object.assign({}, P0, {el:{s:[14, 5]}, hn:{s:[15, -27]}, barH:1}), eq:'bb',
+    notes:[NOTE('b', 'elb', -20, 18, 'Pause when your elbows touch the floor'), NOTE('a', 'hand', 18, 4, 'Press straight up')]}); }
+def('fly', {a:Object.assign({}, LIE, {hn:{s:[0, -ARM_L + 2]}}), b:Object.assign({}, LIE, {el:{s:[-3, 12]}, hn:{s:[-6, -10]}}), eq:'db', props:[['bench', 46, BENCH_TOP, 112]],
+  notes:[NOTE('b', 'elb', 12, 18, 'Soft elbows, wide arc, stretch the chest'), NOTE('a', 'hand', 18, -4, 'Hug a tree at the top')]});
+def('skull', {a:Object.assign({}, LIE, {el:{s:[-2, -LEN.ua]}, hn:{s:[-2, -ARM_L + 1.4]}}), b:Object.assign({}, LIE, {el:{s:[-8, -LEN.ua + 1]}, hn:{s:[-38, -16]}}), eq:'ez', props:[['bench', 46, BENCH_TOP, 112]],
+  notes:[NOTE('b', 'elb', 14, -18, 'Upper arms stay still, elbows point up'), NOTE('b', 'hand', -6, -20, 'Lower to just behind your head')]});
+def('plank', {a:proneElbow(150), b:proneElbow(150), still:1,
+  notes:[NOTE('b', 'hip', -10, -26, 'Squeeze glutes, ribs down'), NOTE('b', 'elb', 6, -30, 'Elbows under shoulders')],
+  bad:{f:'b', o:P => ({hip:add(P.hip, [0, 10]), tc:-5}), t:'Hips sagging'}});
+{ const pl = proneLine(150), J = joints(pl);
+  def('climbers', {a:pl, b:Object.assign({}, pl, {ft:[J.hand[0] - 34, FLOOR - 16], pf:30, ft2:pl.ft}),
+    notes:[NOTE('b', 'knee', 6, -24, 'Drive the knee to your chest'), NOTE('b', 'hip', -8, -26, 'Hips stay level')]}); }
+def('burpee', {a:proneLine(150), b:standPose({hip:[100, 70], ft:[101, ANK[1] - 13], pf:40, hn:{s:[4, -ARM_L + 1]}}),
+  notes:[NOTE('a', 'hip', -10, -24, 'Chest to the floor, then snap the feet in'), NOTE('b', 'hand', 14, -4, 'Jump and reach')]});
+{ const dp = (sy, lean) => { const hand = [114, 78], sho = [hand[0] - 3 - (90 - lean) * .1, sy]; return {hip:add(sho, vec(lean + 180, LEN.tr)), t:lean, hd:lean + 2, th:-112, sh:-168, pf:30, hn:hand}; };
+  def('dips', {a:dp(78 - ARM_L + 1.4, 86), b:dp(78 - 30, 70), props:[['bar', 98, 136, 78]],
+    notes:[NOTE('b', 'elb', -30, -10, 'Shoulders down, slight lean forward'), NOTE('b', 'sho', 18, -20, 'Stop when upper arms are level')]}); }
+{ const bd = sy => { const hand = [96, BENCH_TOP - 2], sho = [hand[0] + 3, sy]; return {hip:add(sho, vec(266, LEN.tr)), t:86, hd:88, ft:[176, ANK[1]], hn:hand}; };
+  def('benchdip', {a:bd(BENCH_TOP - 2 - ARM_L + 1.4), b:bd(BENCH_TOP - 34), props:[['bench', 56, BENCH_TOP, 46]],
+    notes:[NOTE('b', 'elb', -26, -18, 'Elbows straight back'), NOTE('b', 'hip', -24, 6, 'Hips close to the bench')]}); }
+def('dbpress', {a:standPose({w:.4, at:J => J.hand, hn:{s:[6, -4]}, el:{s:[4, 30]}}), b:standPose({w:.4, at:J => J.hand, hn:{s:[1, -ARM_L + 1.4]}}), eq:'db',
+  notes:[NOTE('a', 'hand', 18, 4, 'Start at the shoulders, palms forward'), NOTE('b', 'hand', 16, 4, 'Press up, not out')]});
+{ const lm = {ft:[118, ANK[1]], ft2:[78, ANK[1]], pf2:24, t:84, hd:86, lmTo:[236, FLOOR - 2]};
+  def('landmine', {a:standPose(Object.assign({}, lm, {hn:{s:[14, 4]}})), b:standPose(Object.assign({}, lm, {hn:{s:[48, -40]}})), eq:'lm',
+    notes:[NOTE('a', 'hand', 18, -4, 'Bar end at your shoulder'), NOTE('b', 'hand', 6, -18, 'Press up and forward, ribs down')]}); }
+{ const hs = sy => ({hip:[106, sy - LEN.tr], t:-90, hd:-92, th:90, sh:90, fd:90, hn:[110, FLOOR - 4.6]});
+  def('hspu', {a:hs(FLOOR - 4.6 - ARM_L + 1.4), b:hs(FLOOR - 4.6 - 32), props:[['wall', 92, 0]],
+    notes:[NOTE('b', 'head', 30, -6, 'Head to the floor, a little in front of the hands'), NOTE('a', 'hip', 24, -6, 'Heels light on the wall, ribs down')]}); }
+def('pike', {a:{hip:[86, 86], t:angOf([86, 86], [150, FLOOR - 4.6]), hd:-70, ft:[64, ANK[1]], pf:20, hn:[150, FLOOR - 4.6]},
+  b:{hip:[98, 104], t:-75, hd:-88, ft:[64, ANK[1]], pf:20, hn:[150, FLOOR - 4.6]},
+  notes:[NOTE('b', 'head', 26, -26, 'Head goes in front of the hands'), NOTE('a', 'hip', -10, -26, 'Hips high, like an upside-down V')]});
+def('lateral', {front:1, a:{ua:-82, fa:-80}, b:{ua:-2, fa:2}, eq:'db', notes:[NOTE('b', 'elb', 0, -20, 'Lead with the elbows to shoulder height'), NOTE('b', 'sho', -14, -26, 'Shoulders down, no shrug')]});
+def('ytw', {front:1, a:{ua:-70, fa:-70}, b:{ua:45, fa:45}, notes:[NOTE('b', 'hand', 0, -14, 'Thumbs up, squeeze the shoulder blades')]});
+def('pullapart', {front:1, a:{ua:-10, fa:-10, fore:.35, band:1}, b:{ua:-2, fa:2, band:1}, eq:'band', notes:[NOTE('b', 'hand', 0, -18, 'Band to your chest, arms straight')]});
+def('shrug', {front:1, a:{ua:-88, fa:-90, shr:0}, b:{ua:-88, fa:-90, shr:-5}, eq:'db', notes:[NOTE('b', 'sho', 12, -20, 'Straight up to the ears, pause')]});
+def('facepull', {a:standPose({t:92, hn:{s:[ARM_L - 2, -6]}, cableTo:[226, 20]}), b:standPose({t:93, el:{s:[-20, -14]}, hn:{s:[8, -22]}, cableTo:[226, 20]}), eq:'cable',
+  notes:[NOTE('b', 'elb', -30, -12, 'Pull to your face, elbows high'), NOTE('b', 'hand', 14, -16, 'Rotate the hands back, thumbs behind')]});
+
+/* ---- pulling ---- */
+def('pendlay', {a:bentPose(3, 30), b:Object.assign(bentPose(3, 30), {hn:{tr:[.62, 14]}, hd:-4}), eq:'bb',
+  guides:[{angle:['hip', 'sho'], label:'Back flat, {d}°', show:0, dy:-18}],
+  notes:[NOTE('a', 'sho', -8, -28, 'Back flat to the floor'), NOTE('b', 'elb', -12, -26, 'Explode up, set it down each rep')]});
+{ const P0 = {hip:[64, 104], t:40, hd:32, ft:[90, ANK[1]]};
+  def('csrow', {a:Object.assign({}, P0, {hn:{s:[0, ARM_L - .6]}}), b:Object.assign({}, P0, {hn:{tr:[.5, 16]}}), eq:'db', props:[(() => { const J = joints(P0), d = nrm(sub2(J.sho, J.hip)), f = mul(trunkAnt(d), 18.5); const a = add(add(J.hip, f), mul(d, 2)), b = add(add(J.sho, f), mul(d, -4)); return ['incl', f1(a[0]), f1(a[1]), f1(b[0]), f1(b[1])]; })()],
+    notes:[NOTE('b', 'elb', -28, -22, 'Chest stays on the pad'), NOTE('a', 'hand', 18, 8, 'Full stretch at the bottom')]}); }
+{ const sy = FLOOR - 94, P0 = {hip:[52, sy - 9.5], t:0, hd:-8, th:180, sh:180, fd:-90};
+  def('sealrow', {a:Object.assign({}, P0, {hn:{s:[2, ARM_L - .6]}}), b:Object.assign({}, P0, {hn:{tr:[.5, 15]}}), eq:'bb', props:[['bench', 8, sy, 120]],
+    notes:[NOTE('b', 'elb', -14, -26, 'No body English at all'), NOTE('a', 'hand', 22, 4, 'Arms fully straight at the bottom')]}); }
+{ const P0 = {hip:[66, BENCH_TOP - 6 - LEN.th], t:8, hd:0, ft:[96, ANK[1]], ft2:[24, BENCH_TOP - 6], fd2:-170, th2:-90, el2:null, hn2:[124, BENCH_TOP - 2]};
+  def('dbrow', {a:Object.assign({}, P0, {hn:{s:[0, ARM_L - .6]}}), b:Object.assign({}, P0, {hn:{tr:[.36, 15]}}), eq:'db1', props:[['bench', 16, BENCH_TOP, 116]],
+    notes:[NOTE('b', 'elb', -22, -24, 'Elbow to your hip pocket'), NOTE('a', 'sho', 4, -26, 'Back flat, no twisting')]}); }
+{ const P0 = {hip:[72, FLOOR - 30], ft:[146, FLOOR - 32], fd:72, cableTo:[234, FLOOR - 28]};
+  def('cablerow', {a:Object.assign({}, P0, {t:78, hd:80, hn:{s:[ARM_L - 1, 8]}}), b:Object.assign({}, P0, {t:92, hd:92, hn:{tr:[.62, 15]}}), eq:'cable', props:[['box', 48, FLOOR - 20, 40], ['plat', 150, FLOOR - 50, 8, 0]],
+    notes:[NOTE('b', 'elb', -30, -12, 'Chest up, squeeze the shoulder blades'), NOTE('a', 'sho', 8, -26, 'Reach forward without rounding')]}); }
+{ const bar = [52, 92], ir = sy => { const sho = [bar[0] + 2, sy], ank = [196, ANK[1]], a = angOf(ank, sho), hip = add(ank, vec(a, LEN.th + LEN.sh - .6)); return {hip, t:angOf(hip, sho), hd:angOf(hip, sho) - 8, ft:ank, fd:90, hn:bar}; };
+  def('invrow', {a:ir(bar[1] + ARM_L - 1.4), b:ir(bar[1] + 16), props:[['bar', 30, 74, 92]],
+    notes:[NOTE('b', 'hip', 4, -26, 'Body stiff like a plank'), NOTE('b', 'sho', -6, -24, 'Chest to the bar')]}); }
+def('pulldown', {a:{hip:[100, FLOOR - 46 - 10], t:94, hd:96, ft:[146, ANK[1]], hn:{s:[2, -ARM_L + 1.4]}, cableTo:[104, -40]},
+  b:{hip:[100, FLOOR - 46 - 10], t:100, hd:98, ft:[146, ANK[1]], el:{s:[-6, 32]}, hn:{s:[10, 2]}, cableTo:[104, -40]}, eq:'cable', props:[['box', 76, FLOOR - 46, 46]],
+  notes:[NOTE('b', 'elb', -28, 4, 'Bar to the upper chest, elbows down'), NOTE('b', 'sho', -30, -20, 'Lean back a little, not a lot')]});
+def('hang', {a:hangPose(104, HANG_Y), b:hangPose(104, HANG_Y), still:1, props:[['bar', 70, 140, HANG_Y]], notes:[NOTE('b', 'sho', -34, -8, 'Shoulders active, not shrugged up')]});
+def('hlr', {a:hangPose(104, HANG_Y), b:hangPose(104, HANG_Y, {ft:undefined, th:-4, sh:-4, fd:80, t:96}), props:[['bar', 70, 140, HANG_Y]],
+  notes:[NOTE('b', 'ank', -4, -20, 'Raise with your abs, no swing'), NOTE('b', 'hip', -30, 4, 'Tilt the pelvis up at the top')]});
+def('muscleup', {a:hangPose(104, HANG_Y), b:(() => { const sho = [103, HANG_Y - ARM_L + 4]; return {hip:add(sho, vec(266, LEN.tr)), t:86, hd:90, th:-96, sh:-110, pf:30, hn:[106, HANG_Y]}; })(), props:[['bar', 70, 140, HANG_Y]],
+  notes:[NOTE('a', 'sho', -34, -12, 'Pull high and explosive'), NOTE('b', 'sho', 26, -10, 'Turn the wrists over, press to the top')]});
+def('ropeclimb', {a:{hip:[100, 112], t:92, hd:96, th:-30, sh:-104, fd:-20, hn:[112, 30]}, b:{hip:[102, 92], t:92, hd:100, th:-74, sh:-94, fd:-10, hn:[112, 30]}, props:[['ropeV', 114, -60]],
+  notes:[NOTE('a', 'knee', 20, -10, 'Pinch the rope between your feet'), NOTE('b', 'hand', 18, -6, 'Stand up on the feet, then reach')]});
+
+/* ---- arms ---- */
+const CURL_A = {hn:{s:[2, ARM_L - .6]}}, CURL_B = {el:{s:[2, LEN.ua]}, hn:{s:[12, LEN.ua - LEN.fa - LEN.gr + 2]}};
+def('curl', {a:standPose({w:.15, ...CURL_A}), b:standPose({w:.15, ...CURL_B}), eq:'db',
+  notes:[NOTE('b', 'elb', -30, 6, 'Elbows pinned to your sides'), NOTE('b', 'hand', 22, -6, 'Squeeze at the top')],
+  bad:{f:'b', o:{t:108, hd:104, el:{s:[18, 26]}, hn:{s:[28, -6]}}, t:'Swinging it up'}});
+def('curlbb', {a:standPose({w:.25, ...CURL_A}), b:standPose({w:.25, ...CURL_B}), eq:'bbs',
+  notes:[NOTE('b', 'elb', -30, 6, 'Elbows pinned to your sides'), NOTE('a', 'hip', -30, 0, 'No hip swing')]});
+{ const P0 = {hip:[92, FLOOR - 46 - 10], t:84, hd:80, ft:[138, ANK[1]]}, sho = joints(P0).sho, el = add(sho, vec(-44, LEN.ua));
+  def('preacher', {a:Object.assign({}, P0, {el, hn:add(el, vec(-72, LEN.fa + LEN.gr))}), b:Object.assign({}, P0, {el, hn:add(el, vec(78, LEN.fa + LEN.gr))}), eq:'bbs',
+    props:[['box', 68, FLOOR - 46, 46], ['incl', f1(sho[0] - 4), f1(sho[1] + 14), f1(el[0] - 4), f1(el[1] + 10)]],
+    notes:[NOTE('a', 'hand', 4, 22, 'All the way down, no bounce'), NOTE('b', 'elb', -20, 18, 'Back of the arm stays on the pad')]}); }
+def('pushdown', {a:standPose({t:86, el:{s:[3, LEN.ua]}, hn:{s:[3 + 30, LEN.ua - 14]}, cableTo:[136, -30]}), b:standPose({t:86, el:{s:[3, LEN.ua]}, hn:{s:[5, ARM_L - .8]}, cableTo:[136, -30]}), eq:'cable',
+  notes:[NOTE('b', 'elb', -30, 0, 'Elbows locked to your sides'), NOTE('b', 'hand', 18, 4, 'Lock out, squeeze')]});
+def('ohtri', {a:standPose({el:{s:[4, -LEN.ua]}, hn:{s:[-9, -LEN.ua + 31]}}), b:standPose({el:{s:[4, -LEN.ua]}, hn:{s:[5, -ARM_L + 1.4]}}), eq:'db1',
+  notes:[NOTE('a', 'elb', 20, -12, 'Elbows point up, close to your head'), NOTE('a', 'hand', -24, 8, 'Deep stretch behind the head')]});
+{ const P0 = {hip:[92, FLOOR - 46 - 10], t:72, hd:66, ft:[140, ANK[1]]}, J = joints(P0), el = add(J.hip, [22, -10]);
+  def('wrist', {a:Object.assign({}, P0, {el, hn:add(el, [LEN.fa + LEN.gr, 4])}), b:Object.assign({}, P0, {el, hn:add(el, [LEN.fa + LEN.gr - 1, -4])}), eq:'bbs', props:[['box', 68, FLOOR - 46, 46]],
+    notes:[NOTE('b', 'hand', 12, -20, 'Only the wrists move'), NOTE('a', 'elb', -6, 24, 'Forearms flat on your thighs')]}); }
+def('carry', {a:standPose(stride([122, ANK[1]], [80, ANK[1]], {w:.6, at:J => J.hand, hn:{s:[2, ARM_L - .6]}})), b:standPose(stride([84, ANK[1]], [120, ANK[1]], {w:.6, at:J => J.hand, hn:{s:[2, ARM_L - .6]}})), eq:'db',
+  notes:[NOTE('a', 'head', 26, -6, 'Tall, shoulders back, short steps'), NOTE('a', 'hand', 18, 8, 'Crush the handles')]});
+def('grip', {a:standPose({hn:{s:[2, ARM_L - .6]}}), b:standPose({hn:{s:[2, ARM_L - .6]}}), eq:'db1', still:1, notes:[NOTE('b', 'hand', 18, -8, 'Crush and hold, then open slowly')]});
+def('bucket', {a:{hip:[74, 104], t:26, hd:4, ft:[100, ANK[1]], hn:[134, 148]}, b:{hip:[74, 104], t:26, hd:4, ft:[100, ANK[1]], hn:[136, 154]}, props:[['bucket', 116, 138]], still:1,
+  notes:[NOTE('b', 'hand', -28, -30, 'Open, close, twist, keep moving')]});
+def('rollerwr', {a:standPose({hn:{s:[ARM_L - 2, 6]}, cord:62}), b:standPose({hn:{s:[ARM_L - 2, 6]}, cord:18}), eq:'roller',
+  notes:[NOTE('b', 'hand', -10, -18, 'Roll it up, then lower it slow'), NOTE('a', 'sho', -28, -6, 'Arms straight out')]});
+
+/* ---- core ---- */
+def('plank2', {a:proneElbow(150), b:proneElbow(150), still:1, notes:[NOTE('b', 'elb', 6, -26, 'Elbow right under the shoulder'), NOTE('b', 'hip', -8, -26, 'Hips up, one straight line head to feet')]});
+def('fistplank', {a:proneLine(150), b:proneLine(150), still:1, notes:[NOTE('b', 'hand', 14, -18, 'First two knuckles, wrist straight'), NOTE('b', 'hip', -8, -26, 'Glutes tight, ribs down')]});
+def('crunch', {a:supine({el:{s:[-8, -14]}, hn:{s:[-12, -2]}}), b:supine({t:154, tc:-5, hd:140, el:{s:[-8, -14]}, hn:{s:[-12, -2]}}),
+  notes:[NOTE('b', 'sho', -6, -26, 'Ribs to hips, slow'), NOTE('b', 'head', -14, -18, 'Hands support the head, don\'t pull it')]});
+def('hollow', {a:supine({t:170, hd:160, ft:undefined, th:7, sh:7, fd:80, ua:168, fa:168}), b:supine({t:168, hd:158, ft:undefined, th:10, sh:10, fd:80, ua:166, fa:166}), still:1,
+  notes:[NOTE('b', 'hip', -4, -30, 'Low back pressed into the floor'), NOTE('b', 'ank', 4, -20, 'Legs low, only as low as you stay flat')]});
+{ const db = {hip:[112, SUP_Y], t:180, hd:180, ft:undefined, th:90, sh:0, fd:80, ua:90, fa:90};
+  def('deadbug', {a:db, b:Object.assign({}, db, {th2:12, sh2:8, fd2:80, ua2:176, fa2:176}),
+    notes:[NOTE('b', 'hip', -10, -30, 'Back flat, reach long'), NOTE('b', 'ank2', 6, -16, 'Opposite arm and leg, slow')]}); }
+{ const tw = (hx, hy) => ({hip:[100, SUP_Y + 1], t:128, hd:120, ft:[150, FLOOR - 26], fd:20, el:{s:[22, 22]}, hn:{s:[hx, hy]}});
+  def('twist', {a:tw(34, 22), b:tw(18, 34), eq:'kbChest',
+    notes:[NOTE('b', 'sho', -30, -14, 'Turn the shoulders, not just the arms'), NOTE('a', 'ank', 8, -20, 'Feet up for harder')]}); }
+{ const knee = [92, KNEE_Y], ab = (a, hx) => { const hip = add(knee, vec(a, LEN.th)), J = joints({hip, t:a - 40}); return {hip, t:solve(tt => { const sho = add(hip, vec(tt, LEN.tr)); return dist(sho, [hx, FLOOR - 7]) - (ARM_L - 1); }, a - 10, -40), hd:0, th:a + 180, sh:180, fd:-168, hn:[hx, FLOOR - 7]}; };
+  def('abwheel', {a:ab(66, 132), b:ab(24, 196), eq:'wheel',
+    notes:[NOTE('b', 'hip', -20, -26, 'Ribs down, don\'t let the hips sag'), NOTE('a', 'hand', 10, -24, 'Roll out only as far as you stay flat')],
+    roller:1}); }
+def('lsit', {a:{hip:[100, FLOOR - 52], t:94, hd:96, th:2, sh:2, fd:70, hn:[102, FLOOR - 30]}, b:{hip:[100, FLOOR - 52], t:94, hd:96, th:4, sh:4, fd:70, hn:[102, FLOOR - 30]}, still:1, props:[['box', 92, FLOOR - 30, 20]],
+  notes:[NOTE('b', 'knee', 6, -22, 'Push down, shoulders away from your ears'), NOTE('b', 'ank', 4, -18, 'Toes pointed, legs locked')]});
+{ const sho = [64, BENCH_TOP - 8], df = a => ({hip:add(sho, vec(a, LEN.tr)), t:a + 180, hd:a + 180, th:a, sh:a, fd:a, hn:[50, BENCH_TOP + 2]});
+  def('dragonflag', {a:df(14), b:df(42), props:[['bench', 46, BENCH_TOP, 120]],
+    notes:[NOTE('b', 'hip', 14, 6, 'Body stays straight like a board'), NOTE('b', 'sho', -8, -24, 'Weight on the upper back, not the neck')]}); }
+def('vup', {a:supine({t:178, hd:178, ft:undefined, th:3, sh:3, fd:80, ua:176, fa:176}), b:{hip:[110, SUP_Y + 2], t:132, hd:124, th:50, sh:50, fd:50, ua:56, fa:52},
+  notes:[NOTE('b', 'hand', 16, -10, 'Hands meet toes'), NOTE('b', 'hip', -24, 10, 'Balance on your seat')]});
+def('pallof', {a:standPose({ft:[110, ANK[1]], hn:{s:[12, 26]}, cableTo:[-30, 108]}), b:standPose({ft:[110, ANK[1]], hn:{s:[ARM_L - 4, 14]}, cableTo:[-30, 108]}), eq:'cable',
+  notes:[NOTE('b', 'hand', 4, -18, 'Press out, don\'t let it turn you'), NOTE('a', 'hip', -30, 6, 'Squeeze glutes, ribs down')]});
+def('getup', {a:supine({ft:[150, ANK[1]], hn:{s:[0, -ARM_L + 1.4]}, ua2:200, fa2:200}),
+  b:{hip:[96, KNEE_Y - LEN.th], t:90, hd:90, ft:[140, ANK[1]], th2:-90, sh2:180, fd2:-168, hn:{s:[0, -ARM_L + 1.4]}, ua2:-90, fa2:-90}, eq:'kb',
+  notes:[NOTE('b', 'hand', 16, 4, 'Eyes on the bell the whole time'), NOTE('a', 'elb', 18, -6, 'Arm locked straight up')]});
+def('chop', {a:standPose({ft:[116, ANK[1]], ft2:[86, ANK[1]], hn:{s:[40, -40]}, cableTo:[226, -60]}), b:standPose({t:84, ft:[116, ANK[1]], ft2:[86, ANK[1]], hn:{s:[34, 44]}, cableTo:[226, -60]}), eq:'cable',
+  notes:[NOTE('b', 'hand', 16, 4, 'Turn through the hips'), NOTE('a', 'hand', 12, -12, 'Arms long, high to low')]});
+
+/* ---- neck ---- */
+{ const P0 = {hip:[132, BENCH_TOP - 10.2], t:180, ft:[170, ANK[1]], el:{s:[22, -4]}, hn:{s:[30, -10]}};
+  def('necklie', {a:Object.assign({}, P0, {hd:212}), b:Object.assign({}, P0, {hd:142}), props:[['bench', 80, BENCH_TOP, 84]],
+    notes:[NOTE('b', 'head', -6, -22, 'Chin to chest, slow'), NOTE('a', 'head', -18, 14, 'Small range at first')]}); }
+{ const P0 = {hip:[58, BENCH_TOP - 9.5], t:0, th:180, sh:180, fd:-90, hn:{s:[4, 30]}};
+  def('neckext', {a:Object.assign({}, P0, {hd:-36}), b:Object.assign({}, P0, {hd:20}), props:[['bench', 20, BENCH_TOP, 92]],
+    notes:[NOTE('b', 'head', 6, -24, 'Lift the head back, slow'), NOTE('a', 'head', 14, 16, 'Start light, no jerking')]}); }
+def('neckside', {front:1, a:{ua:-88, fa:-90, tilt:0}, b:{ua:-88, fa:-90, tilt:-24}, notes:[NOTE('b', 'head', 20, -12, 'Ear toward shoulder, then back')]});
+{ const P0 = {hip:[84, 98], t:48, ft:[108, ANK[1]], hn:{h:[38, 22]}};
+  def('harness', {a:Object.assign({}, P0, {hd:-24}), b:Object.assign({}, P0, {hd:46}), eq:'harness',
+    notes:[NOTE('b', 'head', 14, -18, 'Start very light'), NOTE('a', 'hand', 16, 8, 'Hands on your thighs, back flat')]}); }
+
+/* ---- conditioning and fighting ---- */
+const RUN_ARM = {el:{s:[-16, 26]}, hn:{s:[2, 40]}, el2:{s:[14, 28]}, hn2:{s:[30, 14]}};
+def('run', {a:{hip:[100, 84], t:82, hd:86, ft:[128, ANK[1] - 4], fd:-6, ft2:[62, 140], pf2:30, ...RUN_ARM},
+  b:{hip:[100, 84], t:82, hd:86, ft:[66, 140], pf:30, ft2:[128, ANK[1] - 4], fd2:-6, el:{s:[14, 28]}, hn:{s:[30, 14]}, el2:{s:[-16, 26]}, hn2:{s:[2, 40]}},
+  notes:[NOTE('a', 'head', 24, -4, 'Tall, light, quick feet'), NOTE('a', 'ank', 16, -18, 'Land under your hips')]});
+def('walk', {a:standPose(stride([124, ANK[1]], [80, ANK[1]], {el:{s:[-8, 34]}, hn:{s:[-14, 66]}, el2:{s:[6, 34]}, hn2:{s:[18, 64]}})),
+  b:standPose(stride([82, ANK[1]], [122, ANK[1]], {el:{s:[6, 34]}, hn:{s:[18, 64]}, el2:{s:[-8, 34]}, hn2:{s:[-14, 66]}})),
+  notes:[NOTE('a', 'head', 24, -4, 'Swing the arms, breathe')]});
+{ const seat = FLOOR - 26, ft = [150, FLOOR - 24];
+  def('rowerg', {a:{hip:[106, seat], t:68, hd:72, ft, fd:70, hn:{s:[ARM_L - 2, 10]}, cableTo:[170, FLOOR - 26]},
+    b:{hip:[66, seat], t:108, hd:102, ft, fd:70, hn:{tr:[.74, 12]}, cableTo:[170, FLOOR - 26]}, eq:'cable', props:[['erg', 40, 128], ['ped', ft[0] + 4, ft[1] + 4]],
+    notes:[NOTE('b', 'hip', -26, -28, 'Legs, then back, then arms'), NOTE('a', 'knee', 4, -22, 'Shins vertical at the catch')]}); }
+def('rope', {a:standPose({ft:[101, ANK[1] - 1], pf:16, el:{s:[2, 32]}, hn:{s:[16, 44]}}), b:standPose({hip:[100, 72], ft:[101, ANK[1] - 10], pf:40, el:{s:[2, 32]}, hn:{s:[16, 44]}}),
+  notes:[NOTE('b', 'ank', 22, -12, 'Small hops on the balls of your feet'), NOTE('a', 'hand', 18, 4, 'Turn it with the wrists')]});
+const GUARD = {el:{s:[16, 22]}, hn:{s:[24, -4]}, el2:{s:[10, 24]}, hn2:{s:[18, -2]}};
+def('fight', {a:{hip:[96, 90], t:86, hd:84, ft:[118, ANK[1]], ft2:[70, ANK[1]], pf2:24, ...GUARD},
+  b:{hip:[102, 90], t:80, hd:80, ft:[118, ANK[1]], ft2:[72, ANK[1]], pf2:38, el:{s:[38, -2]}, hn:{s:[ARM_L - 2, -4]}, el2:{s:[10, 24]}, hn2:{s:[18, -2]}},
+  props:[['bag', 176, 20, 100]], notes:[NOTE('a', 'hand2', 18, -20, 'Hands up, chin down'), NOTE('b', 'hand', -6, -20, 'Turn the hip into it, snap it back')]});
+def('kick', {a:{hip:[96, 90], t:86, hd:84, ft:[104, ANK[1]], ft2:[70, ANK[1]], pf2:24, ...GUARD},
+  b:{hip:[96, 92], t:108, hd:96, ft:[100, ANK[1]], fd:-20, th2:14, sh2:4, fd2:-10, ...GUARD},
+  props:[['bag', 176, 20, 100]], notes:[NOTE('b', 'knee2', -4, -24, 'Shin is the weapon: build it slowly'), NOTE('b', 'ank', -26, -6, 'Pivot on the standing foot')]});
+{ const sr = hx => ({hip:[84, SUP_Y], t:96, hd:60, th:28, sh:-62, fd:-40, hn:[hx, 136], hn2:[hx + 6, 136]});
+  def('shinroll', {a:sr(116), b:sr(132), eq:'shinpin',
+    notes:[NOTE('b', 'hand', 10, -24, 'Light pressure, work up over weeks'), NOTE('a', 'knee', -6, -24, 'Roll up and down the shin bone')]}); }
+def('sledge', {a:standPose({ft:[116, ANK[1]], ft2:[80, ANK[1]], t:96, el:{s:[-14, -26]}, hn:{s:[-6, -58]}, hn2:{s:[-10, -54]}}),
+  b:{hip:[86, 108], t:46, hd:30, ft:[116, ANK[1]], ft2:[78, ANK[1]], hn:{s:[32, 40]}, hn2:{s:[24, 46]}}, eq:'hammer', props:[['box', 148, FLOOR - 30, 54]],
+  notes:[NOTE('b', 'hand', -24, 24, 'Slide the top hand down, hips snap'), NOTE('a', 'hand', 14, -10, 'Lift it over your shoulder, not your head')]});
+def('battle', {a:{hip:[92, 116], t:80, hd:84, ft:[116, ANK[1]], ft2:[74, ANK[1]], pf2:20, hn:{s:[36, -10]}, ropeTo:[230, FLOOR - 2]},
+  b:{hip:[92, 116], t:80, hd:84, ft:[116, ANK[1]], ft2:[74, ANK[1]], pf2:20, hn:{s:[36, 32]}, ropeTo:[230, FLOOR - 2]}, eq:'rope',
+  notes:[NOTE('b', 'hip', -30, -10, 'Sit low, fast waves'), NOTE('a', 'hand', 10, -16, 'Whip from the shoulders')]});
+def('sled', {a:{hip:[84, 104], t:30, hd:22, ft:[120, ANK[1]], ft2:[46, ANK[1] - 4], pf2:46, hn:[164, 116]},
+  b:{hip:[84, 104], t:30, hd:22, ft:[54, ANK[1] - 4], pf:46, ft2:[120, ANK[1]], hn:[164, 116]}, props:[['sled', 131]],
+  notes:[NOTE('a', 'hip', -28, -22, 'Low and long, drive through the floor'), NOTE('a', 'sho', 2, -26, 'Arms locked, back flat')]});
+{ const crank = [126, FLOOR - 30], ped = a => add(crank, vec(a, 17));
+  def('bike', {a:{hip:[88, 98], t:64, hd:58, ft:ped(-70), fd:-6, ft2:ped(110), fd2:-6, hn:[160, 74]}, b:{hip:[88, 98], t:64, hd:58, ft:ped(110), fd:-6, ft2:ped(-70), fd2:-6, hn:[160, 74]},
+    props:[['bikef', crank[0], 88, 108, 160, 74]], notes:[NOTE('a', 'knee', 20, -26, 'Smooth circles'), NOTE('a', 'hip', -26, -20, 'Knee slightly bent at the bottom')]}); }
+def('swim', {a:{hip:[70, 100], t:2, hd:-6, th:182, sh:182, fd:-90, ua:4, fa:4, ua2:-110, fa2:-140}, b:{hip:[70, 100], t:2, hd:-6, th:178, sh:178, fd:-90, ua:-110, fa:-140, ua2:4, fa2:4},
+  notes:[NOTE('a', 'hand', -4, -20, 'Long body, reach'), NOTE('a', 'hip', -10, -22, 'Hips high near the surface')]});
+
+/* ---- mobility ---- */
+def('couch', {a:{hip:[92, KNEE_Y - LEN.th + 2], t:96, hd:94, ft:[142, ANK[1]], th2:-96, sh2:94, fd2:180, hn:{h:[44, 4]}},
+  b:{hip:[96, KNEE_Y - LEN.th + 6], t:100, hd:96, ft:[142, ANK[1]], th2:-86, sh2:94, fd2:180, hn:{h:[44, 4]}}, props:[['wall', 82, 60]], still:1,
+  notes:[NOTE('b', 'hip', -34, -24, 'Squeeze the back glute, stay tall'), NOTE('b', 'ank2', -26, 4, 'Shin up the wall, knee on a pad')]});
+def('pigeon', {a:{hip:[98, FLOOR - 16], t:84, hd:86, th:-10, sh:184, fd:-96, th2:186, sh2:184, fd2:-170, hn:[132, FLOOR - 4.6]},
+  b:{hip:[98, FLOOR - 15], t:22, hd:12, th:-10, sh:184, fd:-96, th2:186, sh2:184, fd2:-170, hn:[166, FLOOR - 4.6]},
+  notes:[NOTE('b', 'hip', -24, -24, 'Square the hips, breathe into it'), NOTE('a', 'knee', 12, -16, 'Front shin across, foot near the other hip')]});
+def('airplane', {a:oneLeg(18, {hn:{s:[0, ARM_L - .6]}}), b:oneLeg(18, {hn:{s:[0, ARM_L - .6]}, hn2:{s:[0, -ARM_L + 1]}}),
+  notes:[NOTE('b', 'ank2', -14, -24, 'Open the hip slowly, stay balanced'), NOTE('b', 'hand2', 14, -4, 'Reach up as you turn open')]});
+def('roller', {a:supine({hip:[124, SUP_Y - 6], t:166, hd:176, ft:[160, ANK[1]], el:{s:[-14, -12]}, hn:{s:[-16, 2]}}), b:supine({hip:[124, SUP_Y - 2], t:178, hd:200, ft:[160, ANK[1]], el:{s:[-14, -12]}, hn:{s:[-16, 2]}}), props:[['roll', 90, FLOOR - 8, 8]],
+  notes:[NOTE('b', 'sho', -20, -20, 'Arch over the roller, one spot at a time'), NOTE('a', 'hip', 4, -24, 'Hips down for more stretch')]});
+def('ankle', {a:{hip:[90, KNEE_Y - LEN.th], t:92, hd:92, ft:[126, ANK[1]], th2:-90, sh2:180, fd2:-168, hn:{h:[30, 0]}, el:{s:[18, 24]}},
+  b:{hip:[102, KNEE_Y - LEN.th + 2], t:92, hd:92, ft:[126, ANK[1]], th2:-80, sh2:180, fd2:-168, hn:{h:[30, 0]}, el:{s:[18, 24]}}, props:[['wall', 152, 40]],
+  notes:[NOTE('b', 'knee', 20, -20, 'Knee past the toes, heel stays down'), NOTE('a', 'ank', 22, -10, 'Foot a hand width from the wall')]});
+def('catcow', {a:allFours(70, {tc:7, hd:-40}), b:allFours(70, {tc:-6, hd:40}),
+  notes:[NOTE('b', 'sho', -20, -26, 'Move one bone at a time'), NOTE('a', 'sho', -6, -30, 'Round up, push the floor away')]});
+def('dislocate', {a:standPose({ua:-58, fa:-58}), b:standPose({ua:104, fa:104}), eq:'stick',
+  notes:[NOTE('b', 'hand', 16, -14, 'Wide grip, arms straight the whole way'), NOTE('a', 'sho', -24, -10, 'Go slow over the top')]});
+{ const n9 = {hip:[100, SUP_Y - 2], th:-3, sh:177, fd:200, th2:183, sh2:3, fd2:-30};
+def('ninety', {a:Object.assign({t:94, hd:94, hn:{h:[-16, 6]}}, n9), b:Object.assign({t:56, hd:42, hn:{h:[44, 6]}}, n9), still:1,
+  notes:[NOTE('b', 'sho', -10, -24, 'Tall chest, lean over the front shin'), NOTE('a', 'knee', 8, -22, 'Both knees bent to 90 degrees')]}); }
+def('splits', {front:1, a:{ua:-60, fa:-60, legs:20}, b:{ua:-30, fa:-30, legs:56}, still:1, notes:[NOTE('b', 'hip', 0, -30, 'Ease in, never bounce')]});
+def('jacks', {front:1, a:{ua:-82, fa:-82, legs:4}, b:{ua:68, fa:76, legs:20}, notes:[NOTE('b', 'hand', 0, -14, 'Light feet, hands meet overhead')]});
+
+/* ---- machines ---- */
+{ const P0 = {hip:[86, 150], t:128, hd:122}, J = joints(P0), d = nrm(sub2(J.sho, J.hip)), sled = [-.6, -.8];
+  const foot = k => add([152, 70], mul(sled, -k)), lp = k => Object.assign({}, P0, {ft:foot(k), fd:52, hn:{h:[6, 2]}, lpAng:142});
+  def('legpress', {a:lp(-26), b:lp(16), eq:'lpplate', props:[padUnder(P0, 9.5, 6), ['box', 60, 160, 40]],
+    notes:[NOTE('a', 'knee', 16, -24, 'Low back stays on the pad'), NOTE('b', 'knee', 10, 22, 'Stop just short of locking the knees')]}); }
+{ const hip = [96, FLOOR - 52 - 10], le = sh => ({hip, t:92, hd:92, th:0, sh, fd:sh + 90, hn:{h:[2, 6]}});
+  def('legext', {a:le(-86), b:le(-4), props:[['box', 60, FLOOR - 52, 48], ['bench', 60, FLOOR - 52, 48, 0]],
+    notes:[NOTE('b', 'knee', 6, -24, 'Squeeze the quads for a second at the top'), NOTE('a', 'ank', 18, 4, 'Lower slow')]}); }
+{ const pad = [100, 108], be = a => ({hip:pad, t:a, hd:a + 4, th:204, sh:204, fd:-60, el:{s:[-10, 18]}, hn:{s:[8, 22]}});
+  def('backext', {a:be(-62), b:be(20), props:[['box', 84, pad[1] + 6, 26]],
+    notes:[NOTE('b', 'hip', -4, -28, 'Stop when your body is straight, no arching past it'), NOTE('a', 'sho', 22, 6, 'Hinge at the hips, back flat')]}); }
+
+/* ---------------- one frame, the frame of view, cues and guide lines ---------------- */
+/* give both frames the same kind of arm targets so the in-between frames move smoothly */
+function evenUp(pat) {
+  if (pat._even) return pat._even;
+  const a = Object.assign({}, pat.a), b = Object.assign({}, pat.b), Ja = joints(a), Jb = joints(b);
+  [['ft', 'ank'], ['ft2', 'ank2']].forEach(([key, j]) => {
+    if (a[key] && !b[key] && Jb[j]) { b[key] = Jb[j]; if (b.fd == null && key === 'ft') b.fd = Jb.fd; if (key === 'ft2' && b.fd2 == null) b.fd2 = Jb.fd2; }
+    if (b[key] && !a[key] && Ja[j]) { a[key] = Ja[j]; if (a.fd == null && key === 'ft') a.fd = Ja.fd; if (key === 'ft2' && a.fd2 == null) a.fd2 = Ja.fd2; }
+  });
+  [['hn', 'hand'], ['el', 'elb'], ['hn2', 'hand2'], ['el2', 'elb2']].forEach(([key, j]) => {
+    if (a[key] && !b[key] && Jb[j]) b[key] = {s:sub2(Jb[j], Jb.sho)};
+    if (b[key] && !a[key] && Ja[j]) a[key] = {s:sub2(Ja[j], Ja.sho)};
+  });
+  return (pat._even = {a, b});
+}
 function frameAt(pat, k, o = {}) {
-  const P = mixVal(pat.a, pat.b, k);
-  if (o.over) Object.assign(P, o.over);
-  const heat = segHeat(o.m, o.m2);
-  if (pat.front) { const r = frontFigure(P, heat); return {svg:r.svg + frontEq(o.eq ?? pat.eq, r.J), J:r.J}; }
+  const E = pat.front ? pat : evenUp(pat), P = mixVal(E.a, E.b, k);
+  if (o.over) Object.assign(P, typeof o.over === 'function' ? o.over(P) : o.over);
+  const heat = segHeat(o.m, o.m2), eq = o.eq || pat.eq;
+  if (pat.front) { const r = frontFigure(P, heat); return {svg:r.svg + frontEq(eq, r.J, P), J:r.J, P}; }
   const J = joints(P);
-  const hk = P.hk != null ? (() => { const e = add(J.hand, vec(angOf(J.elb, J.hand) + P.hk, 6)); return `<line class="fm-l" x1="${f1(J.hand[0])}" y1="${f1(J.hand[1])}" x2="${f1(e[0])}" y2="${f1(e[1])}"/>`; })() : '';
-  return {svg:figureBody(J, heat) + hk + drawEq(o.eq ?? pat.eq, J, P), J};
+  return {svg:drawEq(eq, J, P, 'back') + figureBody(J, heat) + drawEq(eq, J, P), J, P};
 }
-/* the frame of view that fits both ends of the move */
+/* everything a frame takes up */
+function framePts(pat, k, o) {
+  const {J} = frameAt(pat, k, o), pts = [];
+  ['hip', 'sho', 'head', 'knee', 'ank', 'knee2', 'ank2', 'elb', 'hand', 'elb2', 'hand2'].forEach(n => { if (J[n]) pts.push(J[n]); });
+  if (J.head) pts.push(add(J.head, [0, -12]), add(J.head, [12, 0]), add(J.head, [-12, 0]));
+  ['ank', 'ank2'].forEach(n => { if (J[n] && J['fd' + (n === 'ank2' ? '2' : '')] != null) pts.push(add(J[n], vec(J[n === 'ank2' ? 'fd2' : 'fd'], 21))); });
+  const eq = String(o.eq || pat.eq || '');
+  if (/\bbb(Back|Front)?\b/.test(eq)) { const c = J.bar || J.hand; pts.push(add(c, [-PLATE_R, -PLATE_R]), add(c, [PLATE_R, PLATE_R])); }
+  return pts;
+}
 function fitBox(pat, o) {
-  const xs = [], ys = [FLOOR + 4];
-  [0, .5, 1].forEach(k => { const {J} = frameAt(pat, k, o); Object.values(J).forEach(v => { if (Array.isArray(v) && v.length === 2 && typeof v[0] === 'number') { xs.push(v[0]); ys.push(v[1]); } }); });
+  if (pat.front) {
+    const xs = [0, 100], ys = [0, 222];
+    [0, .5, 1].forEach(k => { const {J} = frameAt(pat, k, o); Object.values(J).forEach(v => { if (Array.isArray(v)) { xs.push(v[0] - 8, v[0] + 8); ys.push(v[1] - 10, v[1] + 8); } }); });
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    return [f1(x0), f1(y0), f1(x1 - x0), f1(y1 - y0)];
+  }
+  const xs = [], ys = [FLOOR + 3];
+  [0, .25, .5, .75, 1].forEach(k => framePts(pat, k, o).forEach(p => { xs.push(p[0]); ys.push(p[1]); }));
   (pat.props || []).forEach(p => {
     const [k, a1, a2, a3, a4] = p;
     if (k === 'bench' || k === 'box') { xs.push(a1, a1 + a3); ys.push(a2); }
     else if (k === 'bar') { xs.push(a1, a2); ys.push(a3); }
+    else if (k === 'rack') { xs.push(a1 - 6, a1 + 5); ys.push(a2); }
     else if (k === 'incl') { xs.push(a1, a3); ys.push(a2, a4); }
-    else if (k === 'wall') { xs.push(a1); }
-    else if (k === 'bag') { xs.push(a1, a1 + 22); ys.push(a2 - 20); }
-    else if (k === 'step') { xs.push(a1, a1 + a3); }
+    else if (k === 'wall') xs.push(a1);
+    else if (k === 'bag') { xs.push(a1, a1 + 24); ys.push(a2 - 22); }
+    else if (k === 'step') xs.push(a1, a1 + a3);
     else if (k === 'roll') { xs.push(a1 - (a3 || 7), a1 + (a3 || 7)); ys.push(a2 - (a3 || 7)); }
-    else if (k === 'bucket') { xs.push(a1, a1 + 34); ys.push(a2); }
-    else if (k === 'sled') { xs.push(a1, a1 + 40); ys.push(FLOOR - 56); }
+    else if (k === 'bucket') { xs.push(a1, a1 + 36); ys.push(a2); }
+    else if (k === 'sled') { xs.push(a1 - 4, a1 + 46); ys.push(FLOOR - 64); }
+    else if (k === 'erg') { xs.push(a1, a1 + a2 + 16); ys.push(FLOOR - 34); }
   });
-  (pat.notes || []).forEach(n => { const {J} = frameAt(pat, n.f === 'a' ? 0 : 1, o); const j = J[n.j]; if (j) { const m = noteAt(j, n); xs.push(m[0] - 8, m[0] + 8); ys.push(m[1] - 8); } });
-  if (pat.guide && pat.guide.vline) { xs.push(pat.guide.vline); }
-  let x0 = Math.min(...xs) - 20, x1 = Math.max(...xs) + 20, y0 = Math.min(...ys) - 18, y1 = Math.max(...ys) + 2;
-  x0 = Math.max(x0, -60); x1 = Math.min(x1, 300);
+  (pat.notes || []).forEach(n => { const {J} = frameAt(pat, n.f === 'a' ? 0 : 1, o); const j = J[n.j]; if (j) { const m = noteAt(j, n); xs.push(m[0] - 8, m[0] + 8); ys.push(m[1] - 8, m[1] + 8); } });
+  (pat.guides || []).forEach(g => { if (g.vline != null) xs.push(g.vline); });
+  let x0 = Math.min(...xs) - 10, x1 = Math.max(...xs) + 10, y0 = Math.min(...ys) - 16, y1 = Math.max(...ys) + 2;
   let w = x1 - x0, h = y1 - y0; const want = 1.15;
   if (w / h < want) { const nw = h * want; x0 -= (nw - w) / 2; w = nw; } else { const nh = w / want; y0 -= nh - h; h = nh; }
   return [f1(x0), f1(y0), f1(w), f1(h)];
 }
-const noteAt = (j, n) => { const L = Math.hypot(n.dx, n.dy) || 1; return [j[0] + n.dx / L * 13, j[1] + n.dy / L * 13]; };
-function notesSVG(pat, k, o) {
+const noteAt = (j, n) => { const L = Math.hypot(n.dx, n.dy) || 1; return [j[0] + n.dx / L * 15, j[1] + n.dy / L * 15]; };
+function notesSVG(pat, k, o, J0) {
   return (pat.notes || []).map((n, i) => {
     const want = n.f === 'a' ? 0 : 1, op = clamp(1 - Math.abs(k - want) * 2.4, 0, 1);
     if (op <= 0) return '';
-    const {J} = frameAt(pat, k, o), j = J[n.j]; if (!j) return '';
+    const J = J0 || frameAt(pat, k, o).J, j = J[n.j]; if (!j) return '';
     const m = noteAt(j, n);
-    return `<g class="note n${i}" style="opacity:${f1(op)}"><line x1="${f1(j[0])}" y1="${f1(j[1])}" x2="${f1(m[0])}" y2="${f1(m[1])}"/><circle class="nd" cx="${f1(j[0])}" cy="${f1(j[1])}" r="1.8"/><circle cx="${f1(m[0])}" cy="${f1(m[1])}" r="6.2"/><text x="${f1(m[0])}" y="${f1(m[1] + 2.6)}" text-anchor="middle">${i + 1}</text></g>`;
+    return `<g class="note n${i}" style="opacity:${f1(op)}"><line x1="${f1(j[0])}" y1="${f1(j[1])}" x2="${f1(m[0])}" y2="${f1(m[1])}"/><circle class="nd" cx="${f1(j[0])}" cy="${f1(j[1])}" r="1.9"/><circle cx="${f1(m[0])}" cy="${f1(m[1])}" r="6.4"/><text x="${f1(m[0])}" y="${f1(m[1] + 2.7)}" text-anchor="middle">${i + 1}</text></g>`;
   }).join('');
 }
 /* which cue is showing right now, so the list under the drawing can light up */
 const noteOn = (pat, k) => (pat.notes || []).map(n => 1 - Math.abs(k - (n.f === 'a' ? 0 : 1)) * 2.4 > .5);
-function guideSVG(pat, o, vb) {
-  const g = pat.guide; if (!g) return '';
-  const fs = 7;
-  if (g.vline != null) { const right = g.vline + 3 + g.label.length * fs * .52 > +vb[0] + +vb[2] - 2;
-    return `<g class="guide"><line x1="${g.vline}" y1="${f1(vb[1] + 10)}" x2="${g.vline}" y2="${FLOOR}"/><text x="${right ? g.vline - 3 : g.vline + 3}" y="${f1(vb[1] + 14)}" text-anchor="${right ? 'end' : 'start'}" font-size="${f1(fs)}">${esc(g.label)}</text></g>`; }
-  if (g.path) { const ps = []; for (let i = 0; i <= 14; i++) ps.push(frameAt(pat, i / 14, o).J[g.path]); return `<g class="guide"><path d="M${ps.map(pt).join('L')}"/><text x="${f1(ps[0][0] + 22)}" y="${f1(ps[0][1] - 18)}" font-size="${f1(fs)}">${esc(g.label)}</text></g>`; }
-  return '';
+/* guide lines: a vertical line (bar over midfoot), the path a joint travels, or a live angle */
+function guidesSVG(pat, o, vb, J, k, top) {
+  const fs = 6.6, out = [];
+  (pat.guides || []).forEach(g => {
+    if (top && !g.angle) return;
+    if (g.vline != null && !top) { const right = g.vline + 3 + g.label.length * fs * .52 > +vb[0] + +vb[2] - 2;
+      out.push(`<g class="guide"><line x1="${g.vline}" y1="${f1(+vb[1] + 11)}" x2="${g.vline}" y2="${FLOOR}"/><text x="${right ? g.vline - 3 : g.vline + 3}" y="${f1(+vb[1] + 15)}" text-anchor="${right ? 'end' : 'start'}" font-size="${fs}">${esc(g.label)}</text></g>`); }
+    else if (g.path && !top) { const ps = []; for (let i = 0; i <= 16; i++) { const F = frameAt(pat, i / 16, o).J; ps.push(g.path === 'bar' ? (F.bar || F.hand) : F[g.path]); }
+      const lp = ps[g.at ?? 0]; out.push(`<g class="guide"><path d="${smooth(ps, false)}"/><text x="${f1(lp[0] + (g.dx ?? 14))}" y="${f1(lp[1] + (g.dy ?? -12))}" font-size="${fs}" text-anchor="${g.anchor || 'start'}">${esc(g.label)}</text></g>`); }
+    else if (g.angle && J && top && (g.show == null || Math.abs(k - g.show) < .35)) {
+      /* the angle between the trunk (or a limb) and the floor, measured live, drawn over the body */
+      const [from, to] = g.angle, a = J[from], b = J[to], ang = angOf(a, b), base = ang > 90 || ang < -90 ? 180 : 0;
+      const r = g.r || 18, p1 = add(a, vec(base, r)), p2 = add(a, vec(ang, r)), e1 = add(a, vec(base, r + 8)), e2 = add(a, vec(ang, dist(a, b)));
+      const deg = Math.abs(Math.round(base === 180 ? 180 - ang : ang)), sw = (ang < 0) === (base === 0) ? 0 : 1;
+      const lp = add(add(a, vec(ang, dist(a, b) * .5)), [g.dx || 0, (g.dy ?? -16)]), txt = (g.label || '{d}°').replace('{d}', deg), w = txt.length * fs * .5 + 6;
+      out.push(`<g class="guide ang"><line x1="${f1(a[0])}" y1="${f1(a[1])}" x2="${f1(e1[0])}" y2="${f1(e1[1])}"/><line class="tl" x1="${f1(a[0])}" y1="${f1(a[1])}" x2="${f1(e2[0])}" y2="${f1(e2[1])}"/><path d="M${pt(p1)}A${r},${r} 0 0 ${sw} ${pt(p2)}"/><rect class="pill" x="${f1(lp[0] - w / 2)}" y="${f1(lp[1] - fs)}" width="${f1(w)}" height="${f1(fs * 1.5)}" rx="${f1(fs * .75)}"/><text x="${f1(lp[0])}" y="${f1(lp[1] + 1.4)}" font-size="${fs}" text-anchor="middle">${esc(txt)}</text></g>`);
+    }
+  });
+  return out.join('');
 }
 function figureSVG(pid, o = {}, k = 1) {
-  const pat = PATTERNS[pid] || PATTERNS.squat, vb = fitBox(pat, o);
-  const ghost = pat.still ? '' : `<g class="ghost">${frameAt(pat, k > .5 ? 0 : 1, o).svg}</g>`;
-  return `<svg class="fig" viewBox="${vb.join(' ')}" role="img" aria-label="Form drawing">
-    <line class="floor" x1="${f1(vb[0])}" y1="${FLOOR}" x2="${f1(vb[0] + vb[2])}" y2="${FLOOR}"/>${drawProps(pat.props)}${guideSVG(pat, o, vb)}${ghost}
-    <g class="live">${frameAt(pat, k, o).svg}</g><g class="notes">${notesSVG(pat, k, o)}</g></svg>`;
+  const pat = PATTERNS[pid] || PATTERNS.squat, vb = fitBox(pat, o), F = frameAt(pat, k, o);
+  const ghost = pat.still || pat.front ? '' : `<g class="ghost">${frameAt(pat, k > .5 ? 0 : 1, o).svg}</g>`;
+  const floor = pat.front ? `<line class="floor" x1="${f1(vb[0])}" y1="216.5" x2="${f1(+vb[0] + +vb[2])}" y2="216.5"/>` : `<line class="floor" x1="${f1(vb[0])}" y1="${FLOOR}" x2="${f1(+vb[0] + +vb[2])}" y2="${FLOOR}"/>`;
+  return `<svg class="fig${pat.front ? ' front' : ''}" viewBox="${vb.join(' ')}" role="img" aria-label="Form drawing">${floor}${drawProps(pat.props)}
+    <g class="guides">${guidesSVG(pat, o, vb, F.J, k)}</g>${ghost}<g class="live">${F.svg}</g><g class="guides top">${guidesSVG(pat, o, vb, F.J, k, 1)}</g><g class="notes">${notesSVG(pat, k, o, F.J)}</g></svg>`;
 }
 function badSVG(pid, o = {}) {
   const pat = PATTERNS[pid]; if (!pat || !pat.bad) return '';
   const k = pat.bad.f === 'a' ? 0 : 1, vb = fitBox(pat, o);
-  return `<svg class="fig bad" viewBox="${vb.join(' ')}" role="img" aria-label="What to avoid"><line class="floor" x1="${f1(vb[0])}" y1="${FLOOR}" x2="${f1(vb[0] + vb[2])}" y2="${FLOOR}"/>${drawProps(pat.props)}
-    <g class="live">${frameAt(pat, k, Object.assign({}, o, {over:pat.bad.o, m:[], m2:[]})).svg}</g></svg>`;
+  const F = frameAt(pat, k, Object.assign({}, o, {over:pat.bad.o, m:[], m2:[]}));
+  return `<svg class="fig bad${pat.front ? ' front' : ''}" viewBox="${vb.join(' ')}" role="img" aria-label="What to avoid">${pat.front ? '' : `<line class="floor" x1="${f1(vb[0])}" y1="${FLOOR}" x2="${f1(+vb[0] + +vb[2])}" y2="${FLOOR}"/>`}${drawProps(pat.props)}
+    <g class="live">${F.svg}</g></svg>`;
 }
 /* play a move on a loop: pause at each end, lower slower than you lift */
 let figAnim = null;
@@ -2485,16 +2907,18 @@ function playFigure(host, pid, o) {
   stopFigure();
   const pat = PATTERNS[pid] || PATTERNS.squat;
   if (pat.still || calm()) { host.innerHTML = figureSVG(pid, o, 1); return; }
-  const vb = fitBox(pat, o), T = [700, 1400, 700, 1000], tot = T.reduce((a, b) => a + b, 0);
+  const vb = fitBox(pat, o), T = pat.tempo || [700, 1500, 700, 1100], tot = T.reduce((a, b) => a + b, 0);
   host.innerHTML = figureSVG(pid, o, 0);
-  const live = $('.live', host), notes = $('.notes', host), ghost = $('.ghost', host);
+  const live = $('.live', host), notes = $('.notes', host), ghost = $('.ghost', host), guides = $('.guides.top', host);
   let t0 = performance.now(), paused = false, pAt = 0, lastSide = -1;
   const step = now => {
     if (!host.isConnected) { figAnim = null; return; }
     if (!paused) {
       const t = (now - t0) % tot; let k;
       if (t < T[0]) k = 0; else if (t < T[0] + T[1]) k = ease((t - T[0]) / T[1]); else if (t < T[0] + T[1] + T[2]) k = 1; else k = 1 - ease((t - T[0] - T[1] - T[2]) / T[3]);
-      live.innerHTML = frameAt(pat, k, o).svg; notes.innerHTML = notesSVG(pat, k, o); if (o.onCue) o.onCue(noteOn(pat, k));
+      const F = frameAt(pat, k, o);
+      live.innerHTML = F.svg; notes.innerHTML = notesSVG(pat, k, o, F.J); if (o.onCue) o.onCue(noteOn(pat, k));
+      if (guides && (pat.guides || []).some(g => g.angle)) guides.innerHTML = guidesSVG(pat, o, vb, F.J, k, 1);
       const side = k > .5 ? 1 : 0; if (side !== lastSide && ghost) { ghost.innerHTML = frameAt(pat, side ? 0 : 1, o).svg; lastSide = side; }
     }
     figAnim = requestAnimationFrame(step);
@@ -2503,6 +2927,146 @@ function playFigure(host, pid, o) {
   figAnim = requestAnimationFrame(step);
 }
 function stopFigure() { if (figAnim) cancelAnimationFrame(figAnim); figAnim = null; }
+
+/* ---------------- the anatomy chart: one front and one back body, drawn as real muscle shapes ----------------
+   Drawn on a 100 wide frame, centre line x = 50, floor at y = 216. Each list is the viewer's right half; the left half is its mirror. */
+const MIRROR = pts => pts.map(p => [100 - p[0], p[1], p[2]]).reverse();
+const BODY = {
+  head:[[50, .6], [56.2, 2.2], [59.4, 7.4], [59.8, 13.4], [58.8, 18.6], [55.8, 23.2], [50, 25.8]],
+  torso:[[50, 24], [54.6, 25.6], [55.8, 29.4], [61, 32.2], [66.8, 34], [71, 36.2], [70.4, 44], [68.8, 50.4], [68.6, 58], [67.2, 70], [64.8, 84], [66.4, 94], [67.8, 104], [64, 111], [57, 118.4], [50, 121]],
+  uarm:[[66.4, 35.2], [72.4, 35.6], [77, 39.8], [78.8, 47.4], [79.6, 60], [79.2, 74], [77.8, 87], [75.4, 91.4], [72.6, 90.4], [71.2, 86], [70.2, 76], [69.2, 64], [68.4, 53], [67.4, 44]],
+  farm:[[72, 87], [77.8, 86.4], [79.8, 96], [79.8, 106], [78.2, 120], [77.4, 126], [74.6, 126.4], [73.4, 118], [71.8, 104], [71.2, 94]],
+  hand:[[74.2, 124.6], [77.8, 124.8], [79.6, 131], [79.2, 138], [76.8, 142], [74.4, 140.6], [73.4, 133]],
+  thigh:[[59, 101], [67.8, 104], [69.4, 114], [68.6, 130], [65.8, 146], [63, 158], [61.6, 164], [55.2, 164], [54.2, 152], [52.6, 136], [51.2, 121], [54, 110]],
+  shank:[[55, 158], [62.8, 158.6], [64.8, 168], [64.8, 180], [62.4, 194], [60.8, 206], [56.2, 206.4], [55.4, 198], [54, 186], [53.4, 172]],
+  foot:[[55.8, 204.6], [60.8, 204.4], [63.4, 211], [62.8, 215.8], [54.6, 216], [53.6, 211]],
+};
+const PIV = {sho:[70.4, 41.4], elb:[75.2, 89], wr:[76, 125.4], hip:[59.4, 108], knee:[58.4, 161.4], ank:[58.2, 205.6], neck:[50, 27]};
+/* muscles: [key, part, points (right half)] */
+const MUS_F = [
+  ['neck', 'torso', [[54.6, 24.4], [56.4, 25.8], [54.2, 30], [51.8, 33.4], [50.8, 32.6], [52.4, 28.6]]],
+  ['traps', 'torso', [[55.2, 27.6], [60.2, 31], [66.4, 33.8], [60.4, 34.8], [55.6, 32.4]]],
+  ['chest', 'torso', [[51, 36.4], [57.6, 35.4], [64.6, 36.2], [68.8, 40.4], [69.6, 46.2], [66.4, 51.8], [60.4, 55.4], [54.6, 55.6], [51.4, 52.6], [50.8, 44]]],
+  ['lats', 'torso', [[64.4, 53.4], [68.2, 52.6], [68.4, 60], [66.8, 67], [64.6, 60.6]]],
+  ['abs', 'torso', [[50.7, 57.6], [56.8, 58.4], [57.6, 70], [57.2, 84], [56, 96], [52.8, 106], [50.7, 107.6]]],
+  ['obliques', 'torso', [[58.8, 58.8], [64.6, 62], [66.4, 70], [64.4, 82], [65.2, 92], [61, 98.4], [57.8, 95], [58.8, 82], [59.4, 70]]],
+  ['hipflex', 'torso', [[57.6, 99.6], [61.8, 98.6], [64, 104], [59.6, 112.4], [55.6, 112.2], [56, 105]]],
+  ['glutes', 'torso', [[66.4, 95.4], [67.8, 100], [67.4, 106.6], [65.4, 102]]],
+  ['delts', 'uarm', [[66.6, 35.2], [71.8, 35.6], [76.6, 39.8], [78.4, 47.2], [77.4, 55.4], [74.4, 58], [71.8, 51.6], [69.2, 44], [66.2, 38.8]]],
+  ['biceps', 'uarm', [[70.6, 54.6], [74.2, 57.6], [77.8, 62.6], [78.2, 72.6], [76.4, 82.6], [73.4, 85.6], [71.2, 78.4], [70, 66]]],
+  ['forearms', 'farm', [[72, 91], [75.6, 89.6], [79.2, 95.6], [79.2, 106], [77.4, 118], [75.4, 121.4], [73.4, 112], [71.8, 100]]],
+  ['quads', 'thigh', [[60.4, 109], [65, 106.4], [68.4, 114.4], [68.2, 128.4], [65.6, 142.4], [62.2, 153.4], [58.6, 156.4], [56, 152], [55, 140], [56.4, 124]]],
+  ['quads', 'thigh', [[54.4, 141.6], [57.2, 144.6], [58.6, 153], [56.4, 157.6], [54.2, 153.4]]],
+  ['adductors', 'thigh', [[51.6, 120], [55.4, 113.6], [57.4, 118.4], [55.2, 132], [53, 140.6], [51.8, 130]]],
+  ['tibs', 'shank', [[59.4, 165.4], [62.2, 166.4], [63.4, 174.4], [62.2, 188], [59.8, 196.4], [58.8, 188], [58.8, 174]]],
+  ['calves', 'shank', [[54.8, 165.4], [57.4, 166.4], [57.4, 178.4], [56, 188.4], [54.6, 180]]],
+];
+const MUS_B = [
+  ['neck', 'torso', [[50.8, 18.8], [53.8, 19.6], [53.8, 24.6], [51, 25.8]]],
+  ['traps', 'torso', [[50, 18.6], [53.8, 22.4], [55.6, 28], [63.6, 32.4], [70, 36.4], [62, 38.4], [56.2, 44.4], [53, 56.4], [50, 64]]],
+  ['upperback', 'torso', [[53.8, 41], [60, 38.6], [66.8, 40.4], [69.4, 46], [66, 52], [59, 54.4], [54.4, 52]]],
+  ['lats', 'torso', [[53.4, 56.6], [59, 55.4], [66.4, 52.8], [68.4, 58.4], [66.8, 70], [63.4, 82], [57.2, 90], [53.4, 87.6]]],
+  ['lowback', 'torso', [[50.9, 65], [54.2, 64.4], [55.6, 78], [55.8, 92], [54, 100], [50.9, 100.4]]],
+  ['obliques', 'torso', [[64.4, 82.6], [66.2, 86.4], [65.8, 94], [62.4, 92.4]]],
+  ['glutes', 'torso', [[50.7, 100.6], [57, 97.4], [64.4, 99], [67.8, 106], [67.4, 115.6], [62.4, 120.6], [55.6, 121], [51, 118]]],
+  ['reardelts', 'uarm', [[67.8, 35.6], [73.4, 37.4], [77.6, 43], [78.4, 51], [75.6, 55.6], [72.4, 50.2], [69, 42.4]]],
+  ['triceps', 'uarm', [[70.4, 54.4], [74.4, 55.4], [78.4, 60.4], [78.6, 72.4], [77, 84.4], [73.8, 86.6], [71, 79.2], [69.8, 66.4]]],
+  ['forearms', 'farm', [[72, 91], [75.6, 89.6], [79.2, 95.6], [79.2, 106], [77.4, 118], [75.4, 121.4], [73.4, 112], [71.8, 100]]],
+  ['hams', 'thigh', [[53.6, 124.4], [58.4, 123], [64.4, 125.4], [66.8, 134], [65, 147.4], [61.6, 156.4], [58.4, 157.4], [55.6, 152], [53.4, 140]]],
+  ['adductors', 'thigh', [[51.4, 121.4], [53.8, 124.6], [53.4, 138.4], [52.2, 143], [51.4, 134]]],
+  ['calves', 'shank', [[55.2, 164.4], [58.6, 162.4], [62.2, 165.2], [64.2, 172.4], [63.4, 182.4], [60.4, 190.4], [58.2, 190.2], [55.4, 184.4], [54.2, 173.4]]],
+];
+/* fine lines that make it read as anatomy: centre line, collarbones, ab lines, kneecaps, shoulder blades, calf split */
+const LINES_F = [
+  ['torso', [[50, 33], [50, 57]]], ['torso', [[51.4, 33.4], [58, 32.6], [66, 34.6]]], ['torso', [[51, 66.2], [57.4, 66.6]]], ['torso', [[51, 75.4], [57.4, 75.8]]], ['torso', [[51, 85.4], [57, 85.8]]],
+  ['torso', [[50, 57.6], [50, 106]]], ['torso', [[64, 104.4], [57, 114.6]]],
+  ['thigh', [[55.6, 157.6], [58.4, 160.4], [61.4, 157.6]]],
+];
+const LINES_B = [
+  ['torso', [[50, 25], [50, 112]]], ['torso', [[56, 44], [58.4, 50.4], [63.6, 52]]], ['torso', [[50.2, 110], [55, 117.6]]],
+  ['shank', [[58.8, 166], [58.8, 186]]], ['thigh', [[59.4, 128], [59.6, 150]]],
+];
+const smoothPts = (pts, closed = true) => smooth(pts, closed);
+const half = (pts, open) => open ? pts : pts.concat(MIRROR(pts));
+/* turn a point about a pivot by deg (screen degrees: + turns clockwise on screen) */
+const turn = (p, c, deg) => { const r = deg * Math.PI / 180, x = p[0] - c[0], y = p[1] - c[1]; return [c[0] + x * Math.cos(r) - y * Math.sin(r), c[1] + x * Math.sin(r) + y * Math.cos(r)]; };
+/* how each part moves: returns a function mapping rest points of that part (right side) to the pose */
+function frontRig(P) {
+  const lift = P.shr || 0, tilt = P.tilt || 0;
+  const uaRot = -((P.ua ?? -84) + 84), faRot = -(((P.fa ?? P.ua ?? -84) - (P.ua ?? -84)) + 4.4);
+  const thRot = -(P.legs || 0), shRot = P.kn || 0;
+  const fo = P.fore ?? 1, foY = (p, c) => [p[0], c[1] + (p[1] - c[1]) * fo];
+  const tf = {
+    torso:p => { const w = clamp((Math.abs(p[0] - 50) - 4) / 12, 0, 1) * clamp((50 - p[1]) / 16, 0, 1); return [p[0], p[1] + lift * w]; },
+    head:p => turn(p, PIV.neck, tilt),
+    uarm:p => turn(foY([p[0], p[1] + lift], [PIV.sho[0], PIV.sho[1] + lift]), [PIV.sho[0], PIV.sho[1] + lift], uaRot),
+    farm:p => { const e = tf.uarm(PIV.elb); return turn(add(e, sub2(foY(p, PIV.elb), PIV.elb)), e, uaRot + faRot); },
+    thigh:p => turn(p, PIV.hip, thRot),
+    shank:p => { const k = tf.thigh(PIV.knee); return turn(add(k, sub2([p[0], p[1]], PIV.knee)), k, thRot + shRot); },
+  };
+  tf.hand = tf.farm; tf.foot = tf.shank;
+  /* drop the whole body so the lower foot stands on the floor */
+  const lowest = Math.max(...BODY.foot.map(p => tf.foot(p)[1]));
+  const dy = 216 - lowest;
+  const out = {};
+  Object.keys(tf).forEach(k => { out[k] = p => { const q = tf[k](p); return [q[0], q[1] + dy]; }; });
+  out.dy = dy;
+  return out;
+}
+/* one body, front or back; heat maps a muscle key to 'p' (worked hardest) or 's' (helps); rig moves the arms and legs */
+function bodyArt(view, heat, rig, ox = 0, opts = {}) {
+  const R = rig || frontRig({}), mus = view === 'back' ? MUS_B : MUS_F, lines = view === 'back' ? LINES_B : LINES_F;
+  const sideFn = (part, side) => side > 0 ? (p => { const q = R[part](p); return [q[0] + ox, q[1]]; }) : (p => { const q = R[part](p); return [100 - q[0] + ox, q[1]]; });
+  const shape = (part, side, pts, cls, attrs = '') => `<path class="${cls}"${attrs} d="${smoothPts(pts.map(sideFn(part, side)))}"/>`;
+  const cls = k => heat[k] === 'p' ? 'mu hot' : heat[k] === 's' ? 'mu warm' : 'mu';
+  const tag = k => opts.tags ? ` data-m="${k}"` : '';
+  const o = [];
+  /* arms behind when they cross the body are rare here, so: legs, torso, head, arms */
+  [1, -1].forEach(s => { o.push(shape('thigh', s, BODY.thigh, 'sk') + shape('shank', s, BODY.shank, 'sk') + shape('foot', s, BODY.foot, 'sk')); });
+  const torsoPts = BODY.torso.concat(MIRROR(BODY.torso)).map(p => { const q = R.torso(p); return [q[0] + ox, q[1]]; });
+  o.push(`<path class="sk" d="${smoothPts(torsoPts)}"/>`);
+  const headPts = BODY.head.concat(MIRROR(BODY.head)).map(p => { const q = R.head(p); return [q[0] + ox, q[1]]; });
+  o.push(`<path class="sk" d="${smoothPts(headPts)}"/>`);
+  if (view !== 'back') { const e = [[59.4, 11], [61.4, 12], [61, 17], [59, 18.4]]; [1, -1].forEach(s => o.push(shape('head', s, e, 'sk'))); }
+  else { const hair = [[50, .4], [56.4, 2.2], [59.6, 7.6], [60, 14], [58, 19], [50, 20.6]]; o.push(`<path class="hair" d="${smoothPts(hair.concat(MIRROR(hair)).map(p => { const q = R.head(p); return [q[0] + ox, q[1]]; }))}"/>`); }
+  if (view !== 'back') { const hair = [[50, .3], [56.4, 2], [59.8, 7.6], [58.6, 6.6], [54, 4.6], [50, 4.4]]; o.push(`<path class="hair" d="${smoothPts(hair.concat(MIRROR(hair)).map(p => { const q = R.head(p); return [q[0] + ox, q[1]]; }))}"/>`); }
+  mus.filter(m => m[1] !== 'uarm' && m[1] !== 'farm').forEach(([k, part, pts]) => {
+    if (k === 'traps' && view === 'back' || k === 'abs' || (k === 'neck' && view === 'back')) o.push(shape(part, 1, half(pts), cls(k), tag(k)));
+    else [1, -1].forEach(s => o.push(shape(part, s, pts, cls(k), tag(k))));
+  });
+  lines.filter(l => l[0] !== 'uarm' && l[0] !== 'farm').forEach(([part, pts]) => [1, -1].forEach(s => { o.push(`<path class="ln" d="${smoothPts(pts.map(sideFn(part, s)), false)}"/>`); }));
+  [1, -1].forEach(s => {
+    o.push(shape('uarm', s, BODY.uarm, 'sk') + shape('farm', s, BODY.farm, 'sk') + shape('hand', s, BODY.hand, 'sk'));
+    mus.filter(m => m[1] === 'uarm' || m[1] === 'farm').forEach(([k, part, pts]) => o.push(shape(part, s, pts, cls(k), tag(k))));
+  });
+  return o.join('');
+}
+/* where the joints end up, for notes and equipment */
+function frontJoints(R) {
+  const J = {};
+  [['sho', 'uarm', PIV.sho], ['elb', 'uarm', PIV.elb], ['hand', 'farm', [76.4, 133]], ['hip', 'thigh', PIV.hip], ['knee', 'thigh', PIV.knee], ['ank', 'shank', PIV.ank]].forEach(([n, part, p]) => {
+    J[n] = R[part](p); const q = R[part](p); J[n + '2'] = [100 - q[0], q[1]];
+  });
+  J.sho = [J.sho[0], J.sho[1] - 4];
+  J.head = R.head([50, 12]); J.hip = R.torso([50, 106]);
+  return J;
+}
+function frontFigure(P, heat) {
+  const R = frontRig(P);
+  return {svg:`<g class="fb">${bodyArt('front', heat, R)}</g>`, J:frontJoints(R)};
+}
+function frontEq(eq, J) {
+  if (!eq) return '';
+  if (eq === 'db') return dbell(J.hand, 6.2) + dbell(J.hand2, 6.2);
+  if (eq === 'band') return `<line class="eq-band" x1="${f1(J.hand2[0])}" y1="${f1(J.hand2[1])}" x2="${f1(J.hand[0])}" y2="${f1(J.hand[1])}"/>`;
+  return '';
+}
+/* the muscle chart on each exercise */
+function muscleMap(m, m2) {
+  const heat = {}; (m2 || []).forEach(k => { heat[k] = 's'; }); (m || []).forEach(k => { heat[k] = 'p'; });
+  return `<svg class="mmap" viewBox="-2 -2 204 232" role="img" aria-label="Muscles worked"><g class="fb">${bodyArt('front', heat, null, 0, {tags:1})}${bodyArt('back', heat, null, 100, {tags:1})}</g>
+    <text x="50" y="228" text-anchor="middle">FRONT</text><text x="150" y="228" text-anchor="middle">BACK</text></svg>`;
+}
 
 /* ---------------- form guides: what each move works and how to do it right ---------------- */
 /* the muscles, with the names an anatomy book uses */
@@ -2549,8 +3113,8 @@ const FORM = {
     ['Elbows flared straight out to the sides.', 'Butt lifting off the bench.', 'Bouncing the bar off your chest.', 'Going heavy alone with no safety arms and no spotter.'],
     {tall:'Long arms mean a longer press. A slightly wider grip and a solid arch shorten it. Tuck the elbows to about 45 to 70 degrees to save your shoulders, and set the safety arms just under chest height.', alt:'dbbench floorpress pushup incline'}),
   row:F('rowbb', 'lats upperback', 'biceps reardelts lowback forearms', [
-    'Hinge until your chest is 30 to 45 degrees from the floor, knees soft.',
-    'Pull the bar to your belly button, elbows driving back past your body.',
+    'Hinge until your back is 20 to 45 degrees off the floor, knees soft. The flatter you go, the harder your low back works, so stay at the top of that range when it tires first.',
+    'Pull the bar to your upper belly, elbows driving back past your body.',
     'Squeeze your shoulder blades together at the top, then lower under control.',
     'Brace your trunk like you are about to take a punch.'],
     ['Standing up taller every rep to cheat the weight.', 'Rounding the low back.', 'Yanking the bar with your hips.'],
@@ -2760,30 +3324,6 @@ function formOf(id) {
   return F(g[0], g[1], g[2] || '', [], [], {eq:''});
 }
 
-/* a front and back body with the worked muscles lit up */
-const MAP_FRONT = {neck:['M46,23l2,8l2,-8zM54,23l-2,8l-2,-8z'], traps:['M44,30l-8,4l9,0zM56,30l8,4l-9,0z'], delts:['E32,38,6,6', 'E68,38,6,6'],
-  chest:['M37,36Q49,33 49,38L49,50Q42,54 36,47Z', 'M63,36Q51,33 51,38L51,50Q58,54 64,47Z'], biceps:['E28,51,4,10', 'E72,51,4,10'], forearms:['E25,79,3.6,12', 'E75,79,3.6,12'],
-  abs:['M45,54h10v30q-5,5 -10,0Z'], obliques:['M38,55l6,-1l0,28l-5,-4Z', 'M62,55l-6,-1l0,28l5,-4Z'], hipflex:['E44,92,3.5,4', 'E56,92,3.5,4'],
-  quads:['E43,117,6,19', 'E57,117,6,19'], adductors:['E48.6,110,2.2,12', 'E51.4,110,2.2,12'], tibs:['E44,160,2.4,15', 'E56,160,2.4,15']};
-const MAP_BACK = {neck:['M147,22h6v8h-6z'], upperback:['E143,45,5,8', 'E157,45,5,8'], traps:['M150,25L138,34L150,54L162,34Z'], reardelts:['E132,38,5.5,5.5', 'E168,38,5.5,5.5'],
-  lats:['M139,46Q133,62 142,76L148,74L148,54Z', 'M161,46Q167,62 158,76L152,74L152,54Z'], lowback:['M145.5,60h3.5v28h-3.5zM151,60h3.5v28h-3.5z'], triceps:['E128,51,4,10', 'E172,51,4,10'],
-  forearms:['E125,79,3.6,12', 'E175,79,3.6,12'], glutes:['E144,98,7,8', 'E156,98,7,8'], hams:['E143.5,123,5.5,16', 'E156.5,123,5.5,16'], calves:['E143.5,158,4.6,12', 'E156.5,158,4.6,12']};
-function mapShape(d, cls, m) {
-  if (d[0] === 'E') { const [cx, cy, rx, ry] = d.slice(1).split(',').map(Number); return `<ellipse class="${cls}" data-m="${m}" cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"/>`; }
-  return `<path class="${cls}" data-m="${m}" d="${d}"/>`;
-}
-function silhouette(cx) {
-  return `<g class="mm-b"><circle cx="${cx}" cy="14" r="8.5"/><path d="M${cx - 5},21h10v10h-10z"/><path d="M${cx - 17},32Q${cx},28 ${cx + 17},32L${cx + 13},90Q${cx},96 ${cx - 13},90Z"/>
-    <path d="M${cx - 18},33Q${cx - 25},36 ${cx - 25},48L${cx - 28},96L${cx - 21},97L${cx - 19},62L${cx - 14},40Z"/><path d="M${cx + 18},33Q${cx + 25},36 ${cx + 25},48L${cx + 28},96L${cx + 21},97L${cx + 19},62L${cx + 14},40Z"/>
-    <path d="M${cx - 13},88L${cx - 1},92L${cx - 2},140L${cx - 4},190L${cx - 11},190L${cx - 12},140Z"/><path d="M${cx + 13},88L${cx + 1},92L${cx + 2},140L${cx + 4},190L${cx + 11},190L${cx + 12},140Z"/></g>`;
-}
-function muscleMap(m, m2) {
-  const heat = k => m.includes(k) ? 'mm-r hot' : m2.includes(k) ? 'mm-r warm' : 'mm-r';
-  const draw = M => Object.entries(M).map(([k, ds]) => ds.map(d => mapShape(d, heat(k), k)).join('')).join('');
-  return `<svg class="mmap" viewBox="10 0 180 204" role="img" aria-label="Muscles worked">${silhouette(50)}${silhouette(150)}${draw(MAP_FRONT)}${draw(MAP_BACK)}
-    <text x="50" y="201" text-anchor="middle">FRONT</text><text x="150" y="201" text-anchor="middle">BACK</text></svg>`;
-}
-
 /* coming back: where to start, from the old best you entered (worked out on this phone, never stored anywhere else) */
 function comebackLine(e) {
   if (e.type !== 'w' || !e.bar) return '';
@@ -2827,6 +3367,7 @@ function formSheet(id) {
   };
 }
 const musInfo = k => `<b>${esc(MUSCLES[k][0])}</b> <i>${esc(MUSCLES[k][1])}</i><br>${esc(MUSCLES[k][2])}`;
+
 
 // tiny hook for tests
 window.__forge = {get S() { return S; }, set S(v) { S = v; }, normalize, parsePlan, matchEx, score, e1rm, bestScore, bestSet, histFor, levelOf, xpFor, weekStreak, bestWeekStreak, weekCount,
