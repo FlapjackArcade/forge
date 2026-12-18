@@ -2,7 +2,7 @@
    weight, progress photos and records. Everything lives only on this phone. */
 (() => {
 'use strict';
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const STORE_KEY = 'forge-state';
 const DB_NAME = 'forge-app';
 
@@ -176,6 +176,7 @@ function normalize(o) {
   if (!Array.isArray(S2.profile.focus)) S2.profile.focus = [];
   S2.profile.unit = S2.profile.unit === 'kg' ? 'kg' : 'lb';
   S2.profile.target = clamp(Math.round(+S2.profile.target || 3), 1, 7);
+  S2.profile.height = +S2.profile.height > 0 ? +S2.profile.height : null;
   ['custom', 'plans', 'workouts', 'weights', 'meas', 'photos', 'goals', 'xpLog'].forEach(k => { if (!Array.isArray(S2[k])) S2[k] = []; });
   ['next', 'old', 'oldHit', 'daily', 'weekBonus', 'wins', 'seen'].forEach(k => { if (!isObj(S2[k])) S2[k] = {}; });
   S2.custom = S2.custom.filter(e => e && e.id && e.name).map(e => ({id:String(e.id), name:String(e.name).slice(0, 50), g:GROUPS[e.g] ? e.g : 'core', type:'wbtc'.includes(e.type) && e.type ? e.type : 'w', g2:Array.isArray(e.g2) ? e.g2.filter(g => GROUPS[g]) : [], bar:!!e.bar, custom:true}));
@@ -909,7 +910,7 @@ function startWorkout(plan, day) {
 }
 function addExercise(id) {
   if (!S.active) return;
-  S.active.items.push({ex:id, sets:makeSets(id, null)}); save(); renderLive();
+  S.active.items.push({ex:id, sets:makeSets(id, null).map(s => Object.assign(s, {x:1}))}); save(); renderLive();
   setTimeout(() => { const c = $$('#lvBody .exc').pop(); if (c && c.scrollIntoView) c.scrollIntoView({behavior:calm() ? 'auto' : 'smooth', block:'center'}); }, 50);
 }
 let liveOpen = false, liveTick = null;
@@ -1002,7 +1003,7 @@ function checkSet(i, j, btn) {
   save();
   const pt = btn ? center(btn) : null;
   if (s.pr) { sfx('pr'); buzz([40, 60, 40]); popText(pt, 'New record! ⚡', 'pr'); sparkle(pt, 16); }
-  else { sfx('clank'); buzz(15); popText(pt, '+5 XP'); }
+  else { const r = setXP(e, s, liveCtx(a, x)); sfx('clank'); buzz(15); popText(pt, `+${r.xp} XP · ${r.tag}`); }
   const old = S.old[x.ex];
   if (old && !S.oldHit[x.ex] && sc >= score(e, old) - 1e-6) {
     S.oldHit[x.ex] = Date.now(); save(); award('oldself');
@@ -1020,7 +1021,7 @@ $('#live').addEventListener('click', e => {
   else if (a === 'addex') exPicker(id => addExercise(id));
   else if (a === 'cancel') cancelSheet();
   else if (a === 'ck') { const row = b.closest('.setrow'); readRow(row, A.items[i]); checkSet(i, +row.dataset.s, b); }
-  else if (a === 'addset') { const x = A.items[i], last = x.sets[x.sets.length - 1] || {}; x.sets.push({w:null, r:null, s:null, dist:null, done:false, pr:false, tw:last.w ?? last.tw ?? null, tr:last.r ?? last.tr ?? null, ts:last.s ?? last.ts ?? null}); save(); sfx('tap'); renderLive(); }
+  else if (a === 'addset') { const x = A.items[i], last = x.sets[x.sets.length - 1] || {}; x.sets.push({x:1, w:null, r:null, s:null, dist:null, done:false, pr:false, tw:last.w ?? last.tw ?? null, tr:last.r ?? last.tr ?? null, ts:last.s ?? last.ts ?? null}); save(); sfx('tap'); renderLive(); }
   else if (a === 'setmenu') setMenu(i, +b.closest('.setrow').dataset.s);
   else if (a === 'menu') exMenu(i);
   else if (a === 'hist') exHistory(A.items[i].ex);
@@ -1041,7 +1042,7 @@ function setMenu(i, j) {
     <button type="button" class="btn ghost red" data-a="del">Remove this set</button>`);
   sh.onclick = e => {
     const b = e.target.closest('[data-a]'); if (!b || b.dataset.a === 'close') return;
-    if (b.dataset.a === 'dup') { const s = x.sets[j]; x.sets.splice(j + 1, 0, Object.assign({}, s, {done:false, pr:false, tw:s.w ?? s.tw, tr:s.r ?? s.tr, ts:s.s ?? s.ts, w:null, r:null, s:null})); }
+    if (b.dataset.a === 'dup') { const s = x.sets[j]; x.sets.splice(j + 1, 0, Object.assign({}, s, {x:1, done:false, pr:false, tw:s.w ?? s.tw, tr:s.r ?? s.tr, ts:s.s ?? s.ts, w:null, r:null, s:null})); }
     else x.sets.splice(j, 1);
     save(); closeSheet(); renderLive();
   };
@@ -1092,13 +1093,9 @@ function finishWorkout() {
   }
   const away = daysSince();
   const w = {id:A.id, name:A.name, planId:A.planId, dayId:A.dayId, start:A.start, end:Date.now(), d:A.d,
-    items:A.items.map(x => ({ex:x.ex, sets:x.sets.filter(s => s.done).map(s => ({w:s.w, r:s.r, s:s.s, dist:s.dist, done:true, pr:s.pr}))})).filter(x => x.sets.length)};
+    items:A.items.map(x => ({ex:x.ex, sets:x.sets.filter(s => s.done).map(s => ({w:s.w, r:s.r, s:s.s, dist:s.dist, done:true, pr:s.pr, tr:s.tr, x:s.x}))})).filter(x => x.sets.length)};
   w.prs = w.items.filter(x => x.sets.some(s => s.pr)).map(x => ({ex:x.ex, set:x.sets.reduce((b, s) => score(x.ex, s) > score(x.ex, b) ? s : b, x.sets[0])}));
-  const parts = [];
-  parts.push(['Finished a workout', 50]);
-  const setXP = w.items.reduce((m, x) => m + (exById(x.ex).type === 'c' ? Math.min(40, Math.round(x.sets.reduce((k, s) => k + (+s.s || 0), 0) / 60)) : x.sets.length * 5), 0);
-  parts.push([`${plural(doneSets(w), 'set')} done`, setXP]);
-  if (w.prs.length) parts.push([plural(w.prs.length, 'new record'), w.prs.length * 25]);
+  const parts = workoutXP(w, A);
   if (away != null && away >= 7) { parts.push(['Came back', 50]); award('comeback'); }
   S.workouts.push(w); S.workouts.sort((a, b) => a.start - b.start); S.active = null;
   if (A.planId) advancePlan(A.planId, A.dayId);
@@ -1119,7 +1116,7 @@ function summarySheet(w, parts, lv) {
       <div class="stat"><b>${vol ? int(vol) : w.items.length}</b><small>${vol ? U() + ' moved' : 'exercises'}</small></div></div>
     ${w.prs.length ? `<div class="card pad prs"><h3>⚡ New records</h3>${w.prs.map(p => `<div class="pr-row"><b>${esc(exById(p.ex).name)}</b><span>${esc(setText(p.ex, p.set))}</span></div>`).join('')}</div>` : ''}
     <div class="card pad"><h3>XP earned <small>+${w.xp}</small></h3>${parts.map(p => `<div class="xp-row"><span>${esc(p[0])}</span><b>+${p[1]}</b></div>`).join('')}
-      <div class="xpbig"><span class="lv-badge sm"><small>LV</small><b>${L}</b></span>${bar((S.xp - a) / (b - a), 'xp')}</div></div>
+      <div class="xpbig"><span class="lv-badge sm"><small>LV</small><b>${L}</b></span>${bar((S.xp - a) / (b - a), 'xp')}</div><button type="button" class="link" data-a="xphelp">How XP works</button></div>
     <h3>How did it feel?</h3><div class="feels">${FEELS.map(f => `<button type="button" data-feel="${f[0]}"><span>${f[1]}</span><b>${f[2]}</b></button>`).join('')}</div>
     <label class="field"><span>Notes for next time</span><input id="wnote" maxlength="200" placeholder="Felt strong on squats, go heavier"></label>
     <button type="button" class="btn big" data-a="ok">Done</button>`, {cls:'summary', onClose:() => { const n = $('#wnote'); if (n && n.value.trim()) { w.note = n.value.trim(); save(); } }});
@@ -1127,6 +1124,7 @@ function summarySheet(w, parts, lv) {
   sh.onclick = e => {
     const f = e.target.closest('[data-feel]');
     if (f) { w.feel = f.dataset.feel; save(); $$('[data-feel]', sh).forEach(x => x.classList.toggle('on', x === f)); sfx('tap'); return; }
+    if (e.target.closest('[data-a="xphelp"]')) { xpGuide(); return; }
     if (e.target.closest('[data-a="ok"]')) closeSheet();
   };
 }
@@ -1396,7 +1394,7 @@ function oldBestSheet(id) {
 
 /* ---------------- progress ---------------- */
 let progTab = 'body', bodyK = 'weight', bodyN = 90, strEx = null;
-const MEAS = [['weight', '⚖️', 'Weight'], ['waist', '📏', 'Waist'], ['chest', '🛡️', 'Chest'], ['arms', '💪', 'Arms'], ['thighs', '🦵', 'Thighs']];
+const MEAS = [['weight', '⚖️', 'Weight'], ['waist', '📏', 'Waist'], ['neck', '🦒', 'Neck'], ['chest', '🛡️', 'Chest'], ['shoulders', '🏔️', 'Shoulders'], ['arms', '💪', 'Arms'], ['thighs', '🦵', 'Thighs'], ['calves', '🦶', 'Calves']];
 const measUnit = () => U() === 'kg' ? 'cm' : 'in';
 function renderProgress() {
   const el = $('#progBody'); if (!el) return;
@@ -1423,6 +1421,7 @@ function renderBody() {
     <div class="card pad chart"><div class="ch-top"><b>${esc(MEAS.find(m => m[0] === bodyK)[2])}</b><div class="seg">${[[30, '30d'], [90, '90d'], [365, '1y'], [0, 'All']].map(([n, l]) => `<button type="button" data-bn="${n}" class="${bodyN === n ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       ${pts.length ? lineChart(pts, {goal:bodyK === 'weight' ? goal : null}) : `<div class="chart-empty">Log a few and your line shows up here</div>`}</div>
     <button type="button" class="btn" data-a="weigh">${bodyK === 'weight' ? '⚖️ Weigh in' : '📏 Add a measurement'}</button>
+    ${bodyK === 'weight' || bodyK === 'waist' || bodyK === 'neck' ? bodyCard() : ''}
     ${bodyK === 'weight' && S.weights.length ? `<div class="lbl">Recent</div><div class="rows">${S.weights.slice(-8).reverse().map(x => `<div class="row"><span>${monDay(x.d)}</span><small>${nice(x.w)} ${U()}</small><button type="button" data-delw="${x.d}" aria-label="Delete">✕</button></div>`).join('')}</div>` : ''}`;
 }
 function renderStrength() {
@@ -1467,6 +1466,8 @@ $('#progBody').addEventListener('click', e => {
   const a = b.dataset.a;
   if (a === 'weigh') { if (bodyK === 'weight') weighSheet(); else measSheet(bodyK); }
   if (a === 'exh') exHistory(strEx);
+  if (a === 'height') heightSheet();
+  if (a === 'mguide') measGuide();
   if (a === 'photo') photoAdd();
   if (a === 'compare') compareSheet();
 });
@@ -1499,11 +1500,11 @@ function logWeight(w) {
 }
 function measSheet(k) {
   const all = S.meas.filter(m => m.k === k), last = all[all.length - 1], m = MEAS.find(x => x[0] === k);
-  const sh = openSheet(`<h2>${m[1]} ${esc(m[2])}</h2><p class="muted">Measure in the same spot each time, tape snug but not tight.</p>
-    ${stepper('mv', last ? last.v : (k === 'waist' ? 34 : k === 'chest' ? 40 : k === 'arms' ? 14 : 22) * (U() === 'kg' ? 2.5 : 1), {min:1, max:300, step:.25, show:v => `${nice(v)} ${measUnit()}`})}
+  const sh = openSheet(`<h2>${m[1]} ${esc(m[2])}</h2><p class="muted">${esc(MEAS_HOW[k] || 'Measure in the same spot each time.')} Tape snug on the skin, not pressing in.</p>
+    ${stepper('mv', last ? last.v : ({waist:34, neck:16, chest:40, shoulders:48, arms:14, thighs:22, calves:15}[k] || 20) * (U() === 'kg' ? 2.5 : 1), {min:1, max:300, step:.25, show:v => `${nice(v)} ${measUnit()}`})}
     <button type="button" class="btn big" data-a="ok">Save</button>`);
   bindSteppers(sh, {mv:v => `${nice(v)} ${measUnit()}`});
-  sh.onclick = e => { if (!e.target.closest('[data-a="ok"]')) return; const d = today(); S.meas = S.meas.filter(x => !(x.k === k && x.d === d)); S.meas.push({d, k, v:stVal(sh, 'mv')}); save(); closeSheet(); renderAll(); sfx('chime'); toast('Saved'); };
+  sh.onclick = e => { if (!e.target.closest('[data-a="ok"]')) return; const d = today(); S.meas = S.meas.filter(x => !(x.k === k && x.d === d)); S.meas.push({d, k, v:stVal(sh, 'mv')}); if (!S.daily[d]) S.daily[d] = {}; if (!S.daily[d].m) { S.daily[d].m = 1; addXP(5, 'Measurements'); } save(); closeSheet(); renderAll(); sfx('chime'); const bf = (k === 'waist' || k === 'neck') && navyBF(); toast(bf ? `Saved. Body fat estimate: ${nice(bf)}%` : 'Saved'); };
 }
 
 /* ---------------- progress photos ---------------- */
@@ -1573,6 +1574,153 @@ async function compareSheet() {
   };
 }
 
+/* ---------------- smart XP (1.3) ----------------
+   Every set is worth XP by how hard it was for YOU right now, not a flat 5.
+   "Right now" = your best effort on that exercise in the last 8 weeks, at your current body weight.
+   An empty-bar warm-up stays about 5. A set at your current best is about 17. Beating it pays more,
+   and records, old-self bests, extra sets, extra reps and longer sessions all add on top. */
+const XP_RECENT = 56;
+/* body weight on a given day (the weigh-in on or before it) */
+function bwAt(d) {
+  let w = null; for (const x of S.weights) { if (x.d <= d) w = x.w; else break; }
+  return w ?? (S.weights[0] ? S.weights[0].w : curBW());
+}
+/* one effort number per set, comparable across days: estimated max for lifts, body plus load for body-weight moves */
+function effortOf(e, s, d) {
+  const w = +s.w || 0, r = +s.r || 0, sec = +s.s || 0, bw = bwAt(d || today());
+  if (e.type === 'w') return e1rm(s);
+  if (e.type === 'b') return r > 0 ? (bw + w) * (1 + Math.min(r, 30) / 30) : 0;
+  if (e.type === 't') return sec * (bw + w) / bw;
+  return sec;
+}
+/* what your body is used to on this exercise: best effort in the last 8 weeks, or a bit under your older best */
+function refEffort(id, skip) {
+  const e = exById(id), h = histFor(id, skip), cut = addDays(today(), -XP_RECENT);
+  let recent = 0, older = 0;
+  h.forEach(x => x.sets.forEach(s => { const v = effortOf(e, s, x.d); if (x.d >= cut) recent = Math.max(recent, v); else older = Math.max(older, v); }));
+  return recent || older * .9 || 0;
+}
+/* strong-for-your-size marks (estimated max ÷ body weight) for the big barbell lifts */
+const STRONG = {squat:1.25, fsquat:1, deadlift:1.5, rdl:1, hipthrust:1.5, bench:1, incline:.85, ohp:.6, row:.9};
+const effortTag = rel => rel >= 1.005 ? 'Past your best' : rel >= .95 ? 'All out' : rel >= .8 ? 'Heavy' : rel >= .6 ? 'Working' : 'Light';
+/* XP for one finished set. ctx: {ref, top, d, plan} */
+function setXP(e, s, ctx = {}) {
+  const extra = [];
+  if (e.type === 'c') {
+    const min = (+s.s || 0) / 60, used = ctx.ref || 0;
+    let xp = Math.min(40, Math.round(min));
+    if (used && min >= used * 1.2 && min >= 10) { xp += 10; extra.push('Longer than usual'); }
+    return {xp, tag:min >= 20 ? 'Long one' : 'Cardio', rel:used ? min / used : 1, extra};
+  }
+  const eff = effortOf(e, s, ctx.d), ref = ctx.ref || ctx.top || eff, rel = ref > 0 ? eff / ref : 1;
+  let xp = 5 + Math.round(12 * Math.pow(clamp((rel - .5) / .5, 0, 1.25), 1.4));
+  const tr = +s.tr || 0, r = +s.r || 0;
+  if (e.type !== 't' && tr && r > tr && rel >= .6) { const n = Math.min(5, r - tr); xp += n; extra.push(`+${n} reps past the target`); }
+  if (s.x && ctx.plan) { xp += 3; extra.push('Extra set'); }
+  const k = STRONG[e.id]; if (k && e.type === 'w' && rel >= .8 && e1rm(s) >= k * bwAt(ctx.d || today())) { xp += 3; extra.push('Strong for your size'); }
+  return {xp, tag:effortTag(rel), rel, extra};
+}
+/* the context a set is judged in during a live workout */
+function liveCtx(A, x) {
+  const e = exById(x.ex), top = Math.max(0, ...x.sets.filter(o => o.done).map(o => effortOf(e, o, A.d)));
+  const ref = e.type === 'c' ? usualMinutes(x.ex, A.id) : refEffort(x.ex, A.id);
+  return {ref, top, d:A.d, plan:!!A.planId};
+}
+function usualMinutes(id, skip) {
+  const h = histFor(id, skip).slice(0, 6); if (!h.length) return 0;
+  return h.reduce((m, x) => m + x.sets.reduce((k, s) => k + (+s.s || 0), 0) / 60, 0) / h.length;
+}
+const median = a => { if (!a.length) return 0; const b = a.slice().sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+/* the whole workout: returns the parts shown on the summary, each with its XP */
+function workoutXP(w, A) {
+  const parts = [['Finished a workout', 40]], tally = {}, prev = S.workouts.filter(o => o.id !== w.id && doneSets(o)).slice(-6);
+  let sets = 0, reps = 0, extraSets = 0, strong = 0, longer = 0;
+  w.items.forEach(x => {
+    const e = exById(x.ex), ctx = {ref:e.type === 'c' ? usualMinutes(x.ex, w.id) : refEffort(x.ex, w.id), d:w.d, plan:!!A.planId};
+    ctx.top = Math.max(0, ...x.sets.map(s => effortOf(e, s, w.d)));
+    x.sets.forEach(s => {
+      const r = setXP(e, s, ctx); let base = r.xp;
+      r.extra.forEach(t => { if (t === 'Extra set') { extraSets += 3; base -= 3; } else if (t === 'Strong for your size') { strong += 3; base -= 3; } else if (t === 'Longer than usual') { longer += 10; base -= 10; } else { const n = +t.match(/\d+/)[0]; reps += n; base -= n; } });
+      sets += base; tally[r.tag] = (tally[r.tag] || 0) + 1; s.xp = r.xp;
+    });
+  });
+  const order = ['Past your best', 'All out', 'Heavy', 'Working', 'Light', 'Long one', 'Cardio'];
+  parts.push([`${plural(doneSets(w), 'set')} by effort: ${order.filter(k => tally[k]).map(k => `${tally[k]} ${k.toLowerCase()}`).join(', ')}`, sets]);
+  if (reps) parts.push(['Reps past your targets', reps]);
+  if (extraSets) parts.push(['Extra sets beyond the plan', extraSets]);
+  if (strong) parts.push(['Heavy for your body weight', strong]);
+  if (longer) parts.push(['Cardio longer than usual', longer]);
+  if (w.prs.length) parts.push([plural(w.prs.length, 'new record'), w.prs.length * 25]);
+  const old = w.items.filter(x => S.oldHit[x.ex] && S.oldHit[x.ex] >= A.start).length;
+  if (old) parts.push([old > 1 ? `Back to ${old} of your old bests` : 'Back to one of your old bests', old * 40]);
+  const mins = (w.end - w.start) / 6e4, usual = median(prev.map(o => (o.end - o.start) / 6e4).filter(m => m > 5));
+  if (prev.length >= 3 && mins >= 20 && mins >= usual * 1.2) parts.push(['Trained longer than your usual', 15]);
+  const vol = volume(w), uv = median(prev.map(volume).filter(v => v > 0));
+  if (prev.length >= 3 && uv && vol >= uv * 1.15) parts.push(['Moved more weight than usual', 20]);
+  return parts.filter(p => p[1] > 0);
+}
+
+/* ---------------- body measurements (1.3) ---------------- */
+const inch = v => U() === 'kg' ? v / 2.54 : v;
+const lastMeas = k => { const a = S.meas.filter(m => m.k === k).sort((x, y) => x.d < y.d ? -1 : 1); return a.length ? a[a.length - 1] : null; };
+/* US Navy tape estimate (men): needs height, neck and waist at the belly button. Typically within 3 to 4 points of a DEXA scan */
+function navyBF(h = S.profile.height, neck = (lastMeas('neck') || {}).v, waist = (lastMeas('waist') || {}).v) {
+  if (!h || !neck || !waist) return null;
+  const d = inch(waist) - inch(neck); if (d <= 0) return null;
+  const bf = 86.01 * Math.log10(d) - 70.041 * Math.log10(inch(h)) + 36.76;
+  return bf > 2 && bf < 60 ? Math.round(bf * 10) / 10 : null;
+}
+const weekAvgW = (end = today()) => { const a = S.weights.filter(x => x.d > addDays(end, -7) && x.d <= end).map(x => x.w); return a.length ? a.reduce((m, v) => m + v, 0) / a.length : null; };
+function bodyCard() {
+  const bf = navyBF(), bw = weekAvgW() || (S.weights.length ? S.weights[S.weights.length - 1].w : null), lean = bf != null && bw ? bw * (1 - bf / 100) : null;
+  const prev = weekAvgW(addDays(today(), -7)), wk = bw && prev ? bw - prev : null;
+  const need = [!S.profile.height && 'height', !lastMeas('neck') && 'neck', !lastMeas('waist') && 'waist'].filter(Boolean);
+  return `<div class="card pad bodycomp"><h3>🧬 Body composition <small>tape and scale</small></h3>
+    <div class="stats"><div class="stat"><b>${bw ? nice(Math.round(bw * 10) / 10) : '–'}</b><small>7-day avg (${U()})</small></div>
+      <div class="stat"><b>${bf != null ? nice(bf) + '%' : '–'}</b><small>body fat est.</small></div>
+      <div class="stat"><b>${lean ? nice(Math.round(lean)) : '–'}</b><small>lean mass (${U()})</small></div></div>
+    ${wk != null ? `<p class="mini">${Math.abs(wk) < .3 ? 'Holding steady this week.' : `${wk > 0 ? 'Up' : 'Down'} ${nice(Math.abs(Math.round(wk * 10) / 10))} ${U()} on last week's average.`}</p>` : ''}
+    ${need.length ? `<p class="mini">Add your ${need.join(', ').replace(/, ([^,]*)$/, ' and $1')} to see body fat and lean mass.</p>` : `<p class="mini">Navy tape method. It moves slower than the scale and is best read as a trend.</p>`}
+    <div class="row2">${!S.profile.height ? `<button type="button" class="btn ghost small" data-a="height">📐 Set height</button>` : ''}<button type="button" class="btn ghost small" data-a="mguide">📏 How to measure</button></div></div>`;
+}
+function heightSheet() {
+  const cm = U() === 'kg', start = S.profile.height || (cm ? 180 : 71);
+  const show = v => cm ? `${nice(v)} cm` : `${Math.floor(v / 12)}′ ${nice(Math.round((v % 12) * 2) / 2)}″`;
+  const sh = openSheet(`<h2>📐 Your height</h2><p class="muted">Used for the body fat estimate. Stays on this phone.</p>${stepper('ht', start, {min:cm ? 120 : 48, max:cm ? 230 : 90, step:cm ? .5 : .5, show})}<button type="button" class="btn big" data-a="ok">Save</button>`);
+  bindSteppers(sh, {ht:show});
+  sh.onclick = e => { if (!e.target.closest('[data-a="ok"]')) return; S.profile.height = stVal(sh, 'ht'); save(); closeSheet(); renderAll(); sfx('chime'); toast('Height saved'); };
+}
+const MEAS_HOW = {
+  waist:'Standing relaxed, tape level around your belly button. Breathe out normally and measure before you breathe in.',
+  neck:'Just below the Adam\'s apple, tape angled slightly down toward the front. Look straight ahead, shoulders down.',
+  chest:'Under the armpits across the nipples, arms down, after a normal breath out.',
+  shoulders:'Around the widest point of your shoulders and upper arms, arms relaxed at your sides.',
+  arms:'Biceps flexed, around the peak, same arm every time.',
+  thighs:'Halfway between the hip crease and the top of the kneecap, standing with weight even.',
+  calves:'Around the widest part, standing with weight even.'
+};
+function measGuide() {
+  openSheet(`<h2>📏 Measuring that you can trust</h2>
+    <p class="muted">Scanners at gyms (the stand-on, hold-the-handles kind) read the water in your body. One glass of water or a workout can move them several points, so they're poor for tracking. These do better:</p>
+    <div class="tip"><b>⚖️ Scale, done right</b><p>Weigh every morning after the bathroom, before food or water, same scale on a hard floor. Go by the 7-day average, not one day. Daily swings of 2 to 4 ${U()} are just water and food.</p></div>
+    <div class="tip"><b>📏 Tape, weekly</b><p>Same day each week, morning, before training. Take each spot twice and use the average. A cheap body tape with a lock (like a Myotape) makes it repeatable on your own.</p></div>
+    <ul class="cues more">${Object.entries(MEAS_HOW).map(([k, t]) => `<li><b>${esc((MEAS.find(m => m[0] === k) || [k, '', k])[2])}:</b> ${esc(t)}</li>`).join('')}</ul>
+    <div class="tip"><b>🧬 Body fat from the tape</b><p>Height, neck and waist give the US Navy estimate. It's usually within 3 to 4 points of a lab scan and, more important, it moves the right way when you lose fat. Your waist going down while your weight holds is the best sign of all: less fat, more muscle.</p></div>
+    <div class="tip"><b>📸 Photos</b><p>Front, side and back, same spot, same light, every 2 to 4 weeks. They catch changes the numbers miss.</p></div>
+    <div class="tip"><b>🏥 If you want a lab number</b><p>A DEXA scan is the most trusted test outside a research lab. Many cities have clinics that do them for roughly $40 to $150. One every 3 to 6 months is plenty. Calipers from a skilled trainer are a cheaper middle ground.</p></div>
+    <p class="mini">Your XP uses your body weight on the day you trained, so push-ups and pull-ups count for more as you get heavier, and big lifts earn a bonus once they're heavy for your size.</p>
+    <button type="button" class="btn" data-a="close">Got it</button>`);
+}
+function xpGuide() {
+  openSheet(`<h2>⭐ How XP works</h2>
+    <p class="muted">Every set is judged against what your body can do right now: your best on that exercise in the last 8 weeks, at today's body weight.</p>
+    <div class="rows">${[['Light (warm-ups, the empty bar)', '5'], ['Working (60 to 80% of your best)', '6 to 11'], ['Heavy (80 to 95%)', '11 to 15'], ['All out (at your best)', '15 to 17'], ['Past your best', '17 to 20+']].map(r => `<div class="row"><span>${esc(r[0])}</span><small>${r[1]} XP</small></div>`).join('')}</div>
+    <div class="lbl">On top of that</div>
+    <div class="rows">${[['Each rep past the target', '+1 (up to 5 a set)'], ['Each set you add beyond the plan', '+3'], ['Heavy for your body weight on a big lift', '+3'], ['New record on an exercise', '+25'], ['Back to one of your old bests', '+40'], ['Trained longer than your usual', '+15'], ['Moved more weight than usual', '+20'], ['Finished the workout', '+40'], ['Back after a week away', '+50'], ['Hit your weekly goal', '+100']].map(r => `<div class="row"><span>${esc(r[0])}</span><small>${r[1]}</small></div>`).join('')}</div>
+    <p class="mini">The first time you log an exercise, your top set that day becomes the mark. Cardio earns a point a minute (up to 40), plus 10 when you go longer than usual.</p>
+    <button type="button" class="btn" data-a="close">Got it</button>`);
+}
+
 /* ---------------- wins ---------------- */
 function renderWins() {
   const el = $('#winsBody'); if (!el) return;
@@ -1581,7 +1729,7 @@ function renderWins() {
   S.workouts.forEach(w => { if (w.d >= start && doneSets(w)) days[w.d] = (days[w.d] || 0) + 1; });
   const got = BADGES.filter(x => S.wins[x[0]]).length;
   el.innerHTML = `<div class="card hero"><div class="hero-top"><span class="lv-badge big"><small>LEVEL</small><b>${L}</b></span><span><b class="ht">${esc(titleOf(L))}</b><small>${int(S.xp)} XP total</small>${bar((S.xp - a) / (b - a), 'xp')}<small>${int(b - S.xp)} XP to level ${L + 1}${(TITLES.find(x => x[0] > L) || [])[1] ? ` · ${esc(TITLES.find(x => x[0] > L)[1])} at level ${TITLES.find(x => x[0] > L)[0]}` : ''}</small></span></div>
-      <div class="statgrid">${STATS.map(([k, em, nm]) => `<div class="sg" style="--c:var(--g-${k})"><span>${em}</span><b>${esc(nm)}</b><em>Lv ${statLevel(all[k])}</em><div class="sg-b"><i style="width:${Math.round(statProg(all[k]) * 100)}%"></i></div></div>`).join('')}</div></div>
+      <div class="statgrid">${STATS.map(([k, em, nm]) => `<div class="sg" style="--c:var(--g-${k})"><span>${em}</span><b>${esc(nm)}</b><em>Lv ${statLevel(all[k])}</em><div class="sg-b"><i style="width:${Math.round(statProg(all[k]) * 100)}%"></i></div></div>`).join('')}</div><button type="button" class="link" data-a="xphelp">How XP works</button></div>
     <div class="stats"><div class="stat"><b>🔥 ${st}</b><small>week streak</small></div><div class="stat"><b>${best}</b><small>best streak</small></div><div class="stat"><b>${S.workouts.length}</b><small>workouts</small></div></div>
     <div class="card pad"><h3>Goals <small><button type="button" class="pill ghost" data-a="addgoal">＋ Goal</button></small></h3>
       ${S.goals.length ? S.goals.slice().sort((x, y) => (!!x.done - !!y.done)).map(goalRow).join('') : `<p class="mini">Set something to chase: a lift, a body weight or a streak.</p>`}</div>
@@ -1592,6 +1740,7 @@ function renderWins() {
 $('#winsBody').addEventListener('click', e => {
   const g = e.target.closest('[data-goal]'); if (g) return goalSheet(g.dataset.goal);
   if (e.target.closest('[data-a="addgoal"]')) newGoalSheet();
+  if (e.target.closest('[data-a="xphelp"]')) xpGuide();
 });
 $('#streakBtn').addEventListener('click', () => {
   const st = weekStreak(), wk = weekOf(today()), cnt = weekCount(wk), tgt = S.profile.target;
@@ -2079,6 +2228,14 @@ function joints(P) {
     return angOf([0, 0], limbAnt(nrm(sub2(ank, knee)))) - (pf ?? 12);
   };
   J.fd = footDir(J.knee, J.ank, P.fd, P.pf); J.fd2 = footDir(J.knee2, J.ank2, P.fd2 ?? (P.ft2 || P.th2 != null ? null : P.fd), P.pf2 ?? P.pf);
+  /* a foot never goes through the floor: turn it the least amount that keeps every part on or above it */
+  const ground = (ank, fd) => {
+    const low = d => Math.max(...footPts(ank, d).map(q => q[1]));
+    if (low(fd) <= FLOOR + .4) return fd;
+    for (let s = 2; s <= 120; s += 2) for (const d of [fd + s, fd - s]) if (low(d) <= FLOOR + .4) return d;
+    return fd;
+  };
+  if (!P.air) { J.fd = ground(J.ank, J.fd); J.fd2 = ground(J.ank2, J.fd2); }
   /* targets: [x, y], {s:[dx, dy]} from the shoulder, {h:[dx, dy]} from the hip, {tr:[along, out]} on the trunk (along 0 = hip, 1 = shoulder; out + = in front), {bar:1} */
   const td = nrm(sub2(J.sho, J.hip)), ta = trunkAnt(td);
   const target = h => !h ? null : Array.isArray(h) ? h : h.mx ? (() => { const A = target(h.mx[0]), B = target(h.mx[1]); return A && B ? add(A, mul(sub2(B, A), h.mx[2])) : A || B; })() : h.s ? add(J.sho, h.s) : h.h ? add(J.hip, h.h) : h.tr ? add(add(J.hip, mul(td, h.tr[0] * LEN.tr)), mul(ta, h.tr[1])) : h.bar ? J.bar : null;
@@ -2089,6 +2246,12 @@ function joints(P) {
     if (tg && elT) { e = elT; w = tg; }
     else if (tg) [e, w] = reach(J.sho, tg, LEN.ua, LEN.fa + LEN.gr, 1);
     else { e = add(J.sho, vec(ua ?? -90, LEN.ua)); w = add(e, vec(fa ?? (ua ?? -90), LEN.fa + LEN.gr)); }
+    /* an elbow only bends one way: if a blend of two positions would bend it backwards, mirror it to the real side */
+    const u = sub2(e, J.sho), v = sub2(w, e), bend = Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]) * 180 / Math.PI;
+    if (bend > 6 && bend < 150) {
+      if (tg && !elT) {} else if (tg) { const L = sub2(w, J.sho), n = nrm(L), r = sub2(e, J.sho), along = n[0] * r[0] + n[1] * r[1]; e = sub2(mul(add(J.sho, mul(n, along)), 2), e); }
+      else { const a2 = 2 * (ua ?? -90) - (fa ?? (ua ?? -90)); w = add(e, vec(a2, LEN.fa + LEN.gr)); }
+    }
     J['elb' + sfx] = e; J['hand' + sfx] = w;
   };
   arm(P.hn, P.el, P.ua, P.fa, '');
@@ -2551,15 +2714,15 @@ def('swing', {a:{hip:[66, 112], t:30, hd:20, ft:ANK, hn:[98, 146]}, b:standPose(
   notes:[NOTE('a', 'hip', -28, -20, 'Hike it back high between your legs'), NOTE('b', 'hip', -32, 6, 'Snap the hips, arms just guide'), NOTE('b', 'hand', 2, -22, 'Float to chest height')]});
 { const hipT = [116, BENCH_TOP - 8], tT = angOf(hipT, [62, BENCH_TOP - 4]), hipB = [104, 164], tB = angOf(hipB, [62, BENCH_TOP - 4]);
   const th = (hip, t) => ({hip, t, hd:t - 34, ft:[hip[0] + LEN.th - 2, ANK[1]], hn:{h:[3, -7]}, barH:1, ua:0, fa:0});
-  def('thrust', {a:th(hipB, tB), b:th(hipT, tT), eq:'bb', props:[['bench', 20, BENCH_TOP, 44]],
+  def('thrust', {a:th(hipB, tB), b:th(hipT, tT), eq:'bb', keep:'sho', props:[['bench', 20, BENCH_TOP, 44]],
     notes:[NOTE('b', 'knee', 4, -28, 'Shins vertical at the top'), NOTE('b', 'head', -14, -26, 'Chin tucked, ribs down'), NOTE('b', 'hip', -4, 30, 'Squeeze glutes, don\'t arch')],
     bad:{f:'b', o:{hd:tT, tc:-6}, t:'Arching the low back to fake the lockout'}}); }
-def('bridge', {a:supine({ua:-4, fa:-4}), b:supine({hip:[118, 150], t:angOf([118, 150], [66, FLOOR - 10]), hd:180, ua:-14, fa:-10}),
+def('bridge', {keep:'sho', a:supine({ua:-4, fa:-4}), b:supine({hip:[118, 150], t:angOf([118, 150], [66, FLOOR - 10]), hd:180, ua:-4, fa:-4}),
   notes:[NOTE('b', 'hip', 4, -26, 'Squeeze glutes at the top'), NOTE('b', 'sho', -6, -24, 'Ribs down, no arching')]});
 { const lc = sh => ({hip:[62, BENCH_TOP - 9.5], t:2, hd:-8, th:180, sh, fd:sh - 90, hn:{s:[8, 18]}});
   def('legcurl', {a:lc(178), b:lc(84), props:[['bench', 14, BENCH_TOP, 132]],
     notes:[NOTE('b', 'ank', 14, -8, 'Hips stay down on the pad'), NOTE('a', 'knee', -6, -24, 'All the way straight, slow')]}); }
-def('nordic', {a:kneelLine(80, 90, {hn:{s:[10, 22]}}), b:kneelLine(80, 28, {hn:{s:[26, 30]}}), props:[['roll', 40, KNEE_Y - 8, 6]],
+def('nordic', {keep:'knee', a:kneelLine(80, 90, {hn:{s:[10, 22]}}), b:kneelLine(80, 28, {hn:{s:[26, 30]}}), props:[['roll', 40, KNEE_Y - 8, 6]],
   notes:[NOTE('b', 'hip', -16, -30, 'Lower as slow as you can, hips straight'), NOTE('b', 'hand', 14, -10, 'Catch yourself, push back up')],
   bad:{f:'b', o:P => kneelLine(80, 60, {t:20, hd:16, hn:{s:[26, 30]}}), t:'Bending at the hips to cheat it'}});
 def('revnordic', {a:kneelLine(100, 90, {hn:{h:[2, 4]}}), b:kneelLine(100, 120, {hn:{h:[-2, 4]}}),
@@ -2608,11 +2771,11 @@ def('dbpress', {a:standPose({w:.4, at:J => J.hand, hn:{s:[6, -4]}, el:{s:[4, 30]
   def('hspu', {a:hs(FLOOR - 4.6 - ARM_L + 1.4), b:hs(FLOOR - 4.6 - 32), props:[['wall', 92, 0]],
     notes:[NOTE('b', 'head', 30, -6, 'Head to the floor, a little in front of the hands'), NOTE('a', 'hip', 24, -6, 'Heels light on the wall, ribs down')]}); }
 def('pike', {a:{hip:[86, 86], t:angOf([86, 86], [150, FLOOR - 4.6]), hd:-70, ft:[64, ANK[1]], pf:20, hn:[150, FLOOR - 4.6]},
-  b:{hip:[98, 104], t:-75, hd:-88, ft:[64, ANK[1]], pf:20, hn:[150, FLOOR - 4.6]},
+  b:{hip:[116, 100], t:-63, hd:-80, ft:[64, ANK[1]], pf:20, hn:[150, FLOOR - 4.6]},
   notes:[NOTE('b', 'head', 26, -26, 'Head goes in front of the hands'), NOTE('a', 'hip', -10, -26, 'Hips high, like an upside-down V')]});
 def('lateral', {front:1, a:{ua:-82, fa:-80}, b:{ua:-2, fa:2}, eq:'db', notes:[NOTE('b', 'elb', 0, -20, 'Lead with the elbows to shoulder height'), NOTE('b', 'sho', -14, -26, 'Shoulders down, no shrug')]});
 def('ytw', {front:1, a:{ua:-70, fa:-70}, b:{ua:45, fa:45}, notes:[NOTE('b', 'hand', 0, -14, 'Thumbs up, squeeze the shoulder blades')]});
-def('pullapart', {front:1, a:{ua:-10, fa:-10, fore:.35, band:1}, b:{ua:-2, fa:2, band:1}, eq:'band', notes:[NOTE('b', 'hand', 0, -18, 'Band to your chest, arms straight')]});
+def('pullapart', {front:1, a:{ua:-78, fa:-78, fore:.16, band:1}, b:{ua:-2, fa:2, band:1}, eq:'band', notes:[NOTE('b', 'hand', 0, -18, 'Band to your chest, arms straight')]});
 def('shrug', {front:1, a:{ua:-88, fa:-90, shr:0}, b:{ua:-88, fa:-90, shr:-5}, eq:'db', notes:[NOTE('b', 'sho', 12, -20, 'Straight up to the ears, pause')]});
 def('facepull', {a:standPose({t:92, hn:{s:[ARM_L - 2, -6]}, cableTo:[226, 20]}), b:standPose({t:93, el:{s:[-20, -14]}, hn:{s:[8, -22]}, cableTo:[226, 20]}), eq:'cable',
   notes:[NOTE('b', 'elb', -30, -12, 'Pull to your face, elbows high'), NOTE('b', 'hand', 14, -16, 'Rotate the hands back, thumbs behind')]});
@@ -2644,7 +2807,7 @@ def('hlr', {a:hangPose(104, HANG_Y), b:hangPose(104, HANG_Y, {ft:undefined, th:-
   notes:[NOTE('b', 'ank', -4, -20, 'Raise with your abs, no swing'), NOTE('b', 'hip', -30, 4, 'Tilt the pelvis up at the top')]});
 def('muscleup', {a:hangPose(104, HANG_Y), b:(() => { const sho = [103, HANG_Y - ARM_L + 4]; return {hip:add(sho, vec(266, LEN.tr)), t:86, hd:90, th:-96, sh:-110, pf:30, hn:[106, HANG_Y]}; })(), props:[['bar', 70, 140, HANG_Y]],
   notes:[NOTE('a', 'sho', -34, -12, 'Pull high and explosive'), NOTE('b', 'sho', 26, -10, 'Turn the wrists over, press to the top')]});
-def('ropeclimb', {a:{hip:[100, 112], t:92, hd:96, th:-30, sh:-104, fd:-20, hn:[112, 30]}, b:{hip:[102, 92], t:92, hd:100, th:-74, sh:-94, fd:-10, hn:[112, 30]}, props:[['ropeV', 114, -60]],
+def('ropeclimb', {a:{hip:[100, 84], t:92, hd:96, th:-30, sh:-104, fd:-20, air:1, hn:[112, -22]}, b:{hip:[102, 58], t:92, hd:100, th:-74, sh:-94, fd:-10, air:1, hn:[112, -22]}, props:[['ropeV', 114, -60]],
   notes:[NOTE('a', 'knee', 20, -10, 'Pinch the rope between your feet'), NOTE('b', 'hand', 18, -6, 'Stand up on the feet, then reach')]});
 
 /* ---- arms ---- */
@@ -2686,11 +2849,11 @@ def('hollow', {a:supine({t:170, hd:160, ft:undefined, th:7, sh:7, fd:80, ua:168,
 { const tw = (hx, hy) => ({hip:[100, SUP_Y + 1], t:128, hd:120, ft:[150, FLOOR - 26], fd:20, el:{s:[22, 22]}, hn:{s:[hx, hy]}});
   def('twist', {a:tw(34, 22), b:tw(18, 34), eq:'kbChest',
     notes:[NOTE('b', 'sho', -30, -14, 'Turn the shoulders, not just the arms'), NOTE('a', 'ank', 8, -20, 'Feet up for harder')]}); }
-{ const knee = [92, KNEE_Y], ab = (a, hx) => { const hip = add(knee, vec(a, LEN.th)), J = joints({hip, t:a - 40}); return {hip, t:solve(tt => { const sho = add(hip, vec(tt, LEN.tr)); return dist(sho, [hx, FLOOR - 7]) - (ARM_L - 1); }, a - 10, -40), hd:0, th:a + 180, sh:180, fd:-168, hn:[hx, FLOOR - 7]}; };
-  def('abwheel', {a:ab(66, 132), b:ab(24, 196), eq:'wheel',
-    notes:[NOTE('b', 'hip', -20, -26, 'Ribs down, don\'t let the hips sag'), NOTE('a', 'hand', 10, -24, 'Roll out only as far as you stay flat')],
-    roller:1}); }
-def('lsit', {a:{hip:[100, FLOOR - 52], t:94, hd:96, th:2, sh:2, fd:70, hn:[102, FLOOR - 30]}, b:{hip:[100, FLOOR - 52], t:94, hd:96, th:4, sh:4, fd:70, hn:[102, FLOOR - 30]}, still:1, props:[['box', 92, FLOOR - 30, 20]],
+{ const knee = [92, KNEE_Y], ab = (a, t) => { const hip = add(knee, vec(a, LEN.th)), sho = add(hip, vec(t, LEN.tr)), hy = FLOOR - 9, dy = hy - sho[1];
+    return {hip, t, hd:t - 14, th:a + 180, sh:180, fd:-168, hn:[sho[0] + Math.sqrt(Math.max(0, (ARM_L - 1) ** 2 - dy * dy)), hy]}; };
+  def('abwheel', {a:ab(66, 22), b:ab(22, 12), eq:'wheel', keep:'knee',
+    notes:[NOTE('b', 'hip', -20, -26, 'Ribs down, don\'t let the hips sag'), NOTE('a', 'hand', 10, -24, 'Roll out only as far as you stay flat')]}); }
+def('lsit', {a:{hip:[100, FLOOR - 52], t:94, hd:96, th:2, sh:2, fd:70, air:1, hn:[102, FLOOR - 37]}, b:{hip:[100, FLOOR - 52], t:94, hd:96, th:4, sh:4, fd:70, air:1, hn:[102, FLOOR - 37]}, still:1, props:[['box', 92, FLOOR - 37, 20]],
   notes:[NOTE('b', 'knee', 6, -22, 'Push down, shoulders away from your ears'), NOTE('b', 'ank', 4, -18, 'Toes pointed, legs locked')]});
 { const sho = [64, BENCH_TOP - 8], df = a => ({hip:add(sho, vec(a, LEN.tr)), t:a + 180, hd:a + 180, th:a, sh:a, fd:a, hn:[50, BENCH_TOP + 2]});
   def('dragonflag', {a:df(14), b:df(42), props:[['bench', 46, BENCH_TOP, 120]],
@@ -2699,8 +2862,8 @@ def('vup', {a:supine({t:178, hd:178, ft:undefined, th:3, sh:3, fd:80, ua:176, fa
   notes:[NOTE('b', 'hand', 16, -10, 'Hands meet toes'), NOTE('b', 'hip', -24, 10, 'Balance on your seat')]});
 def('pallof', {a:standPose({ft:[110, ANK[1]], hn:{s:[12, 26]}, cableTo:[-30, 108]}), b:standPose({ft:[110, ANK[1]], hn:{s:[ARM_L - 4, 14]}, cableTo:[-30, 108]}), eq:'cable',
   notes:[NOTE('b', 'hand', 4, -18, 'Press out, don\'t let it turn you'), NOTE('a', 'hip', -30, 6, 'Squeeze glutes, ribs down')]});
-def('getup', {a:supine({ft:[150, ANK[1]], hn:{s:[0, -ARM_L + 1.4]}, ua2:200, fa2:200}),
-  b:{hip:[96, KNEE_Y - LEN.th], t:90, hd:90, ft:[140, ANK[1]], th2:-90, sh2:180, fd2:-168, hn:{s:[0, -ARM_L + 1.4]}, ua2:-90, fa2:-90}, eq:'kb',
+def('getup', {a:supine({ft:[150, ANK[1]], hn:{s:[0, -ARM_L + 1.4]}, hn2:[130, FLOOR - 4.6], el2:[97, FLOOR - 4], th2:-1, sh2:-1, fd2:84}),
+  b:supine({t:120, hd:136, ft:[150, ANK[1]], hn:{s:[0, -ARM_L + 1.4]}, hn2:[62, FLOOR - 4.6], el2:[60.7, 146.4], th2:-1, sh2:-1, fd2:84}), eq:'kb',
   notes:[NOTE('b', 'hand', 16, 4, 'Eyes on the bell the whole time'), NOTE('a', 'elb', 18, -6, 'Arm locked straight up')]});
 def('chop', {a:standPose({ft:[116, ANK[1]], ft2:[86, ANK[1]], hn:{s:[40, -40]}, cableTo:[226, -60]}), b:standPose({t:84, ft:[116, ANK[1]], ft2:[86, ANK[1]], hn:{s:[34, 44]}, cableTo:[226, -60]}), eq:'cable',
   notes:[NOTE('b', 'hand', 16, 4, 'Turn through the hips'), NOTE('a', 'hand', 12, -12, 'Arms long, high to low')]});
@@ -2738,8 +2901,8 @@ def('fight', {a:{hip:[96, 90], t:86, hd:84, ft:[118, ANK[1]], ft2:[70, ANK[1]], 
 def('kick', {a:{hip:[96, 90], t:86, hd:84, ft:[104, ANK[1]], ft2:[70, ANK[1]], pf2:24, ...GUARD},
   b:{hip:[96, 92], t:108, hd:96, ft:[100, ANK[1]], fd:-20, th2:14, sh2:4, fd2:-10, ...GUARD},
   props:[['bag', 176, 20, 100]], notes:[NOTE('b', 'knee2', -4, -24, 'Shin is the weapon: build it slowly'), NOTE('b', 'ank', -26, -6, 'Pivot on the standing foot')]});
-{ const sr = hx => ({hip:[84, SUP_Y], t:96, hd:60, th:28, sh:-62, fd:-40, hn:[hx, 136], hn2:[hx + 6, 136]});
-  def('shinroll', {a:sr(116), b:sr(132), eq:'shinpin',
+{ const kn = [84 + 47 * Math.cos(50 * Math.PI / 180), SUP_Y - 47 * Math.sin(50 * Math.PI / 180)], on = s => [kn[0] + 26 * s, kn[1] + 38 * s], sr = s => ({hip:[84, SUP_Y], t:74, hd:50, th:50, sh:-56, fd:0, hn:on(s), hn2:on(s + .14)});
+  def('shinroll', {a:sr(.18), b:sr(.62), eq:'shinpin',
     notes:[NOTE('b', 'hand', 10, -24, 'Light pressure, work up over weeks'), NOTE('a', 'knee', -6, -24, 'Roll up and down the shin bone')]}); }
 def('sledge', {a:standPose({ft:[116, ANK[1]], ft2:[80, ANK[1]], t:96, el:{s:[-14, -26]}, hn:{s:[-6, -58]}, hn2:{s:[-10, -54]}}),
   b:{hip:[86, 108], t:46, hd:30, ft:[116, ANK[1]], ft2:[78, ANK[1]], hn:{s:[32, 40]}, hn2:{s:[24, 46]}}, eq:'hammer', props:[['box', 148, FLOOR - 30, 54]],
@@ -2757,9 +2920,9 @@ def('swim', {a:{hip:[70, 100], t:2, hd:-6, th:182, sh:182, fd:-90, ua:4, fa:4, u
   notes:[NOTE('a', 'hand', -4, -20, 'Long body, reach'), NOTE('a', 'hip', -10, -22, 'Hips high near the surface')]});
 
 /* ---- mobility ---- */
-def('couch', {a:{hip:[92, KNEE_Y - LEN.th + 2], t:96, hd:94, ft:[142, ANK[1]], th2:-96, sh2:94, fd2:180, hn:{h:[44, 4]}},
-  b:{hip:[96, KNEE_Y - LEN.th + 6], t:100, hd:96, ft:[142, ANK[1]], th2:-86, sh2:94, fd2:180, hn:{h:[44, 4]}}, props:[['wall', 82, 60]], still:1,
-  notes:[NOTE('b', 'hip', -34, -24, 'Squeeze the back glute, stay tall'), NOTE('b', 'ank2', -26, 4, 'Shin up the wall, knee on a pad')]});
+{ const kn2 = [86, KNEE_Y], hip = add(kn2, vec(66, LEN.th)), cp = t => ({hip, t, hd:t, ft2:[hip[0] + 46, ANK[1]], th:-114, sh:90, fd:90, hn:{h:[34, -4]}});
+def('couch', {a:cp(70), b:cp(92), props:[['wall', 80, 60]], still:1,
+  notes:[NOTE('b', 'hip', -34, -24, 'Squeeze the back glute, stay tall'), NOTE('b', 'ank', -26, 4, 'Shin up the wall, knee on a pad')]}); }
 def('pigeon', {a:{hip:[98, FLOOR - 16], t:84, hd:86, th:-10, sh:184, fd:-96, th2:186, sh2:184, fd2:-170, hn:[132, FLOOR - 4.6]},
   b:{hip:[98, FLOOR - 15], t:22, hd:12, th:-10, sh:184, fd:-96, th2:186, sh2:184, fd2:-170, hn:[166, FLOOR - 4.6]},
   notes:[NOTE('b', 'hip', -24, -24, 'Square the hips, breathe into it'), NOTE('a', 'knee', 12, -16, 'Front shin across, foot near the other hip')]});
@@ -2782,8 +2945,8 @@ def('jacks', {front:1, a:{ua:-82, fa:-82, legs:4}, b:{ua:68, fa:76, legs:20}, no
 
 /* ---- machines ---- */
 { const P0 = {hip:[86, 150], t:128, hd:122}, J = joints(P0), d = nrm(sub2(J.sho, J.hip)), sled = [-.6, -.8];
-  const foot = k => add([152, 70], mul(sled, -k)), lp = k => Object.assign({}, P0, {ft:foot(k), fd:52, hn:{h:[6, 2]}, lpAng:142});
-  def('legpress', {a:lp(-26), b:lp(16), eq:'lpplate', props:[padUnder(P0, 9.5, 6), ['box', 60, 160, 40]],
+  const lp = r => Object.assign({}, P0, {ft:add(P0.hip, vec(40, r)), fd:40, hn:{h:[6, 2]}, lpAng:130});
+  def('legpress', {a:lp(52), b:lp(88), eq:'lpplate', props:[padUnder(P0, 9.5, 6), ['box', 60, 160, 40]],
     notes:[NOTE('a', 'knee', 16, -24, 'Low back stays on the pad'), NOTE('b', 'knee', 10, 22, 'Stop just short of locking the knees')]}); }
 { const hip = [96, FLOOR - 52 - 10], le = sh => ({hip, t:92, hd:92, th:0, sh, fd:sh + 90, hn:{h:[2, 6]}});
   def('legext', {a:le(-86), b:le(-4), props:[['box', 60, FLOOR - 52, 48], ['bench', 60, FLOOR - 52, 48, 0]],
@@ -2805,6 +2968,10 @@ function evenUp(pat) {
     if (a[key] && !b[key] && Jb[j]) b[key] = {s:sub2(Jb[j], Jb.sho)};
     if (b[key] && !a[key] && Ja[j]) a[key] = {s:sub2(Ja[j], Ja.sho)};
   });
+  /* angles take the short way round (180 to -155 turns 25 degrees, not 335) */
+  ['t', 'hd', 'th', 'sh', 'th2', 'sh2', 'fd', 'fd2', 'ua', 'fa', 'ua2', 'fa2'].forEach(key => {
+    if (typeof a[key] === 'number' && typeof b[key] === 'number') { while (b[key] - a[key] > 180) b[key] -= 360; while (a[key] - b[key] > 180) b[key] += 360; }
+  });
   return (pat._even = {a, b});
 }
 function frameAt(pat, k, o = {}) {
@@ -2812,6 +2979,11 @@ function frameAt(pat, k, o = {}) {
   if (o.over) Object.assign(P, typeof o.over === 'function' ? o.over(P) : o.over);
   const heat = segHeat(o.m, o.m2), eq = o.eq || pat.eq;
   if (pat.front) { const r = frontFigure(P, heat); return {svg:r.svg + frontEq(eq, r.J, P), J:r.J, P}; }
+  if (pat.keep && k > 0 && k < 1) {
+    /* keep one joint on a straight path between the two ends (a shoulder on the bench, a knee on the floor) */
+    const A = joints(E.a)[pat.keep], B = joints(E.b)[pat.keep], want = add(A, mul(sub2(B, A), k)), now = joints(P)[pat.keep];
+    P.hip = add(P.hip, sub2(want, now));
+  }
   const J = joints(P);
   return {svg:drawEq(eq, J, P, 'back') + figureBody(J, heat) + drawEq(eq, J, P), J, P};
 }
@@ -3268,7 +3440,7 @@ const FORM = {
   pallof:F('pallof', 'obliques abs', '', ['Stand side-on to the band, press straight out and do not let it turn you.'], [], {alt:'suitcase'}),
   copenhagen:F('plank2', 'adductors obliques', '', ['Top leg on a bench, start with the knee on it.'], [], {alt:'sideplank'}),
   dragonflag:F('dragonflag', 'abs', 'lats', ['Grip behind your head, lower as one stiff piece.'], ['Bending at the hips.'], {alt:'hollow abwheel'}),
-  getup:F('getup', 'delts abs', 'glutes obliques', ['Learn it with a shoe balanced on your fist before using a weight.'], ['Looking away from the weight.'], {eq:'db1', alt:'suitcase'}),
+  getup:F('getup', 'delts abs', 'glutes obliques', ['Learn it with a shoe balanced on your fist before using a weight.', 'Start on your back, bell arm straight up, the knee on that side bent, the other arm and leg out on the floor.', 'Punch up and roll onto your elbow, then onto your hand. The drawing shows this first part.', 'Lift the hips, sweep the straight leg back under you into a half kneel, then stand.', 'Reverse every step slowly to lie back down. That is one rep.'], ['Looking away from the weight.', 'Bending the bell arm.', 'Rushing the steps.'], {eq:'db1', alt:'suitcase'}),
   suitcase:F('carry', 'obliques forearms', 'abs', ['One heavy bell, walk tall without leaning.'], ['Leaning to the side.'], {eq:'db1', alt:'farmer'}),
   vup:F('vup', 'abs hipflex', '', ['Reach for your toes at the top.'], ['Flopping down.'], {alt:'hollow'}),
   woodchop:F('chop', 'obliques', 'delts abs', ['Turn through the hips and chest together.'], ['Pulling with only the arms.'], {alt:'pallof'}),
@@ -3334,6 +3506,30 @@ function comebackLine(e) {
   return `<div class="tip"><b>🔁 Coming back</b><p>Your old best: ${esc(setText(e, o))}. Start around <b>${nice(start)} ${esc(U())}</b> for 3 sets of 5 to 8, stopping two or three reps before you would fail. Add ${step} ${esc(U())} each week the reps look clean. Muscle remembers. It comes back faster than it was built.</p></div>`;
 }
 
+/* trainer's notes: breathing, speed, sets and when to go up, by the kind of exercise */
+function howTo(e) {
+  const g = e.g, kind = e.type === 'c' ? 'cardio' : g === 'mob' ? 'mob' : e.type === 't' ? 'hold' : ['neck', 'tibs', 'grip'].includes(g) ? 'tissue' : e.bar ? 'big' : e.type === 'b' ? 'bw' : 'acc';
+  const up = U() === 'kg' ? '2.5 kg' : '5 lb', upS = U() === 'kg' ? '1 to 2 kg' : '2.5 to 5 lb';
+  const T = {
+    big:[['Breathe', 'Big breath into your belly before each rep and brace like you are about to be punched. Breathe out at the top, then reset.'],
+      ['Speed', 'Lower in about 2 seconds under control, then drive up hard. The bar slows down on its own when it gets heavy.'],
+      ['Sets', 'Strength: 3 to 5 sets of 3 to 6, resting 2 to 3 minutes. Size: 3 to 4 sets of 6 to 10, resting about 2 minutes.'],
+      ['Go up', `When every set hits the top of your reps with clean form, add ${up} next time. Leave 1 or 2 reps in the tank on most sets.`]],
+    acc:[['Breathe', 'Out on the hard part, in on the way back.'], ['Speed', 'Up in 1 to 2 seconds, down in 2 to 3. The slow lowering builds the most muscle.'],
+      ['Sets', '2 to 4 sets of 8 to 15, resting 60 to 90 seconds. The last reps should be hard but clean.'], ['Go up', `Add reps first. Once you hit 15 clean, add ${upS} and drop back to 8 to 10.`]],
+    bw:[['Breathe', 'Out on the hard part, in on the way back.'], ['Speed', 'Smooth and controlled, a short pause at the hardest point.'],
+      ['Sets', '3 to 4 sets, stopping 1 or 2 reps before your form breaks. Rest 60 to 120 seconds.'], ['Go up', 'Add reps, then slow the lowering, then add a backpack or plate. Your body weight counts in your XP.']],
+    hold:[['Breathe', 'Slow steady breaths through the nose. Never hold your breath through a hold.'], ['Sets', '2 to 4 holds, resting as long as the hold lasted.'],
+      ['Go up', 'Add 5 to 10 seconds a week. Past a minute, make it harder instead of longer.']],
+    tissue:[['Start light', 'Tendons, bone and the small neck and shin muscles adapt slower than big muscle. Start lighter than feels needed.'],
+      ['Sets', '2 to 3 sets of 15 to 25 slow reps, 2 or 3 times a week.'], ['Go up', `Add a little every 1 to 2 weeks, never through sharp pain. Soreness is fine. Pain is a stop.`]],
+    mob:[['Breathe', 'Long slow breaths out. Each breath out, ease a little deeper.'], ['Sets', 'Hold 30 to 60 seconds, or 8 to 10 slow reps, 2 to 3 rounds. Daily is fine.'],
+      ['Go up', 'Range comes over weeks. Stretch to tension, never to pain.']],
+    cardio:[['Breathe', 'Easy days: a pace you could talk through. Hard days: short bursts, full recovery between.'], ['Sets', 'Most weeks: 2 or 3 easy sessions of 20 to 40 minutes, and at most 1 hard one.'],
+      ['Go up', 'Add about 10% more time a week. Your XP rewards going longer than usual.']],
+  }[kind];
+  return `<div class="howto"><b>📋 Trainer's notes</b><dl>${T.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>`;
+}
 function formSheet(id) {
   const e = exById(id), Fm = formOf(id), pat = PATTERNS[Fm.p] || PATTERNS.squat;
   const notes = pat.notes || [];
@@ -3345,6 +3541,7 @@ function formSheet(id) {
     <p class="fig-hint muted">${pat.still ? 'Hold this position.' : 'Tap the drawing to pause. The faint figure is the other end of the move.'}</p>
     ${notes.length ? `<ol class="cues">${notes.map((n, i) => `<li data-n="${i}"><span class="cn">${i + 1}</span>${esc(n.t)}</li>`).join('')}</ol>` : ''}
     ${Fm.c.length ? `<ul class="cues more">${Fm.c.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
+    ${howTo(e)}
     ${pat.bad || Fm.x.length ? `<div class="avoid"><b>✗ Don't</b>${pat.bad ? `<div class="avoid-fig">${badSVG(Fm.p, o)}<span>${esc(pat.bad.t)}</span></div>` : ''}${Fm.x.length ? `<ul>${Fm.x.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>` : ''}
     ${Fm.tall ? `<div class="tip tall"><b>📏 Built tall</b><p>${esc(Fm.tall)}</p></div>` : ''}
     ${comebackLine(e)}
@@ -3373,5 +3570,5 @@ const musInfo = k => `<b>${esc(MUSCLES[k][0])}</b> <i>${esc(MUSCLES[k][1])}</i><
 window.__forge = {get S() { return S; }, set S(v) { S = v; }, normalize, parsePlan, matchEx, score, e1rm, bestScore, bestSet, histFor, levelOf, xpFor, weekStreak, bestWeekStreak, weekCount,
   credits, statLevel, evaluate, goalProgress, coachLines, startWorkout, finishWorkout, checkSet, addExercise, curPlan, nextDay, suggest, plateText, logWeight, today, addDays, weekOf,
   renderAll, setView, finishSetup, draftSetup, exById, STARTERS, PLAN_PROMPT, planToText, lineChart, VERSION,
-  EXB, FORM, formOf, PATTERNS, figureSVG, badSVG, muscleMap, formSheet, comebackLine, THEMES, VOICES, voice, say, labNote, themeSheet, voiceSheet, applyLook, MUSCLES};
+  setXP, workoutXP, effortOf, refEffort, navyBF, bwAt, EXB, FORM, formOf, PATTERNS, figureSVG, badSVG, muscleMap, formSheet, comebackLine, THEMES, VOICES, voice, say, labNote, themeSheet, voiceSheet, applyLook, MUSCLES};
 })();

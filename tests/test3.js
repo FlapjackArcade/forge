@@ -1,0 +1,83 @@
+// node tests/test3.js <appdir>  : smart XP and body measurements (1.3)
+const path = require('path'), fs = require('fs');
+const {JSDOM} = require(require.resolve('jsdom', {paths:[process.cwd()]}));
+require(require.resolve('fake-indexeddb/auto', {paths:[process.cwd()]}));
+const dir = process.argv[2];
+const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8').replace(/<script src="app.js"><\/script>/, '');
+const dom = new JSDOM(html, {url:'https://flapjackarcade.github.io/forge/', pretendToBeVisual:true, runScripts:'outside-only'});
+const w = dom.window;
+w.indexedDB = indexedDB; w.IDBKeyRange = IDBKeyRange;
+w.matchMedia = () => ({matches:false, addEventListener(){}});
+w.HTMLElement.prototype.animate = function () { return {finished:Promise.resolve()}; };
+w.HTMLElement.prototype.scrollIntoView = function () {};
+w.HTMLElement.prototype.setPointerCapture = function () {};
+w.scrollTo = () => {};
+w.HTMLCanvasElement.prototype.getContext = () => null;
+w.URL.createObjectURL = () => 'blob:x'; w.URL.revokeObjectURL = () => {};
+const errs = []; w.addEventListener('error', e => errs.push(e.message));
+console.error = (...a) => { errs.push(a.join(' ')); };
+w.eval(fs.readFileSync(path.join(dir, 'app.js'), 'utf8'));
+let ok = 0, bad = 0;
+const t = (name, c) => { if (c) ok++; else { bad++; console.log('FAIL', name); } };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const click = el => { if (!el) throw new Error('no element'); el.dispatchEvent(new w.MouseEvent('click', {bubbles:true})); };
+const type = (el, v) => { el.value = v; el.dispatchEvent(new w.Event('input', {bubbles:true})); };
+const DAY = 864e5;
+(async () => {
+  for (let i = 0; i < 100 && w.localStorage.getItem('forge-version') !== '1.3.0'; i++) await sleep(50);
+  await sleep(100);
+  const A = w.__forge, $ = s => w.document.querySelector(s), $$ = s => [...w.document.querySelectorAll(s)];
+  const T = A.today(), ago = n => A.addDays(T, -n), mk = (id, d, ex, sets, start) => ({id, d, start:start || Date.parse(d + 'T17:00:00'), end:(start || Date.parse(d + 'T17:00:00')) + 45 * 6e4, name:'W', items:[{ex, sets:sets.map(s => Object.assign({done:true}, s))}]});
+  const base = A.normalize({v:1, setup:true, profile:{name:'Sam', unit:'lb', target:3, height:71}, weights:[{d:ago(30), w:190, t:1}, {d:ago(1), w:200, t:2}],
+    workouts:[mk('h1', ago(20), 'squat', [{w:225, r:5}, {w:245, r:5}]), mk('h2', ago(10), 'squat', [{w:255, r:5}]), mk('h3', ago(9), 'pushup', [{r:20}]), mk('h4', ago(200), 'bench', [{w:185, r:5}])], old:{squat:{w:345, r:1}}});
+  A.S = base;
+  const sq = A.EXB.find(e => e.id === 'squat'), ref = A.refEffort('squat');
+  t('reference is the recent best', Math.abs(ref - 255 * (1 + 5 / 30)) < .01);
+  const bar = A.setXP(sq, {w:45, r:5}, {ref, d:T});
+  t('empty bar is about 5', bar.xp === 5 && bar.tag === 'Light');
+  const at = A.setXP(sq, {w:255, r:5}, {ref, d:T});
+  t('matching your best is about 17, +3 heavy for your size', at.xp === 20 && at.tag === 'All out' && at.extra.length === 1);
+  const mid = A.setXP(sq, {w:185, r:5}, {ref, d:T});
+  t('working set lands between', mid.xp > bar.xp && mid.xp < at.xp);
+  const past = A.setXP(sq, {w:275, r:5}, {ref, d:T});
+  t('beating your best pays more', past.xp > at.xp && past.tag === 'Past your best');
+  t('strong for your size bonus', past.extra.includes('Strong for your size'));
+  const reps = A.setXP(sq, {w:225, r:8, tr:5}, {ref, d:T});
+  t('reps past the target', reps.extra.some(x => /\+3 reps/.test(x)));
+  const xs = A.setXP(sq, {w:225, r:5, x:1}, {ref, d:T, plan:true}), xn = A.setXP(sq, {w:225, r:5, x:1}, {ref, d:T, plan:false});
+  t('extra set bonus only on a plan', xs.xp === xn.xp + 3);
+  t('older history counts at 90%', Math.abs(A.refEffort('bench') - .9 * 185 * (1 + 5 / 30)) < .01);
+  t('first time: top set is the mark', A.refEffort('deadlift') === 0 && A.setXP(A.EXB.find(e => e.id === 'deadlift'), {w:135, r:3}, {d:T}).xp === 17);
+  /* body weight moves get harder as you get heavier */
+  const pu = A.EXB.find(e => e.id === 'pushup');
+  t('heavier body, same reps, more effort', A.effortOf(pu, {r:20}, T) > A.effortOf(pu, {r:20}, ago(9)));
+  t('body weight on a day', A.bwAt(ago(20)) === 190 && A.bwAt(T) === 200);
+  /* the whole workout */
+  const w1 = mk('n1', T, 'squat', [{w:45, r:5}, {w:185, r:5}, {w:255, r:5}, {w:265, r:5, pr:true, x:1}], Date.now() - 80 * 6e4); w1.end = Date.now(); w1.prs = [{ex:'squat', set:w1.items[0].sets[3]}];
+  const parts = A.workoutXP(w1, {start:w1.start, planId:'p1'}), get = re => (parts.find(p => re.test(p[0])) || [0, 0])[1];
+  t('effort line', /4 sets by effort: 1 past your best, 1 all out, 1 working, 1 light/.test(parts.map(p => p[0]).join('|')));
+  t('record and extra set parts', get(/new record/) === 25 && get(/Extra sets/) === 3);
+  t('longer than usual', get(/longer than your usual/) === 15);
+  t('finished part', get(/Finished/) === 40);
+  const total = parts.reduce((m, p) => m + p[1], 0);
+  const easy = mk('n2', T, 'squat', [{w:45, r:5}, {w:45, r:5}, {w:45, r:5}, {w:45, r:5}]); easy.prs = [];
+  const etotal = A.workoutXP(easy, {start:easy.start}).reduce((m, p) => m + p[1], 0);
+  t('hard day beats an easy day by a lot', total > etotal * 1.8 && etotal === 60);
+  /* body fat from the tape */
+  t('navy estimate', Math.abs(A.navyBF(71, 15.5, 34) - 16.1) < .2);
+  t('navy needs all three', A.navyBF(null, 15.5, 34) === null && A.navyBF(71, 15.5, 15) === null);
+  A.S.meas.push({d:T, k:'neck', v:15.5}, {d:T, k:'waist', v:34});
+  A.setView('progress'); A.renderAll(); await sleep(50);
+  t('body card shows body fat', /16\.1%/.test(($('#progBody .bodycomp') || {}).textContent || ''));
+  t('neck and calves can be measured', !!$('#progBody [data-bk="neck"]') && !!$('#progBody [data-bk="calves"]'));
+  click($('#progBody [data-a="mguide"]')); await sleep(40);
+  t('measuring guide', /DEXA/.test($('#sheet').textContent) && /belly button/.test($('#sheet').textContent));
+  /* a real set in a live workout pops its XP */
+  A.S.active = null; A.setView('today'); A.renderAll(); click($('#todayBody [data-a="start"]')); await sleep(80);
+  t('live workout open', !!A.S.active);
+  await sleep(500);
+  t('no errors', errs.length === 0);
+  if (errs.length) console.log(errs.slice(0, 8));
+  console.log(`${ok} passed, ${bad} failed`);
+  process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('CRASH', e.stack); process.exit(1); });

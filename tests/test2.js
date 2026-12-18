@@ -26,7 +26,7 @@ const DAY = 864e5;
 (async () => {
   await sleep(300);
   const A = w.__forge, $ = s => w.document.querySelector(s), $$ = s => [...w.document.querySelectorAll(s)];
-  t('loads', A && A.VERSION === '1.2.0');
+  t('loads', A && A.VERSION === '1.3.0');
   /* an old 1.0 save: workouts, old bests and settings without the new fields */
   const old = A.normalize({v:1, setup:true, profile:{name:'Sam', unit:'lb', target:3, focus:['legs']}, settings:{sound:true, motion:'full', theme:'steel', mode:'auto', simple:false, rest:90, lock:null},
     workouts:[{id:'w1', d:A.today(), start:Date.now() - 36e5, end:Date.now(), name:'Legs', items:[{ex:'squat', sets:[{w:135, r:5, done:true}]}]}], old:{squat:{w:345, r:1}, bench:{w:200, r:1}}});
@@ -80,6 +80,7 @@ const DAY = 864e5;
   t('form sheet has tall tip and comeback', !!$('#sheet .tip.tall') && /17[05] lb/.test($('#sheet').textContent));
   t('muscle map lit', $$('#sheet .mmap .hot').length >= 2);
   t('avoid figure', !!$('#sheet .avoid svg'));
+  t('trainer notes', /Strength: 3 to 5 sets/.test(($('#sheet .howto') || {}).textContent || ''));
   click($('#sheet [data-mus="glutes"]')); t('muscle info', /Gluteus/.test($('#musInfo').textContent));
   click($('#sheet [data-alt="goblet"]')); await sleep(60); t('swap opens other guide', /Goblet/.test($('#sheet h2').textContent));
   A.themeSheet(); t('look picker', $$('#sheet .lk').length === A.THEMES.length);
