@@ -29,6 +29,7 @@ Run 20 min
 ```
 
 Plans > Ask Claude copies a request in this same layout, so whatever comes back pastes straight in. Exercises Forge doesn't know yet are added as your own.
+- **Summary for Flapjack Core (1.4.0-core.1):** More > Summary for Flapjack Core copies or saves a small summary for Morning Prep's Companion: the next day of your plan, what you finished today, your last session and this week's count. No weights, reps, body weight, measurements or photos. Making it changes nothing in Forge.
 
 ## Private by design
 
@@ -47,4 +48,5 @@ Back up under More > Back up (with or without photos), and restore the file the 
 - `index.html`, `app.css`, `app.js`: the whole app, no build step and no libraries.
 - `sw.js`: offline cache. Bump its `VERSION` with every release.
 - `manifest.webmanifest`, `icons/`: home screen name and icon.
+- `tests/core-summary.js`: checks the Flapjack Core summary (`node tests/core-summary.js . [path to Core app/health.js]` with jsdom installed).
 - `tests/test1.js`: a jsdom smoke test (`node tests/test1.js .` with jsdom and fake-indexeddb installed).

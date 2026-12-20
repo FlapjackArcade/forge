@@ -26,7 +26,7 @@ const DAY = 864e5;
 (async () => {
   await sleep(300);
   const A = w.__forge, $ = s => w.document.querySelector(s), $$ = s => [...w.document.querySelectorAll(s)];
-  t('loads', A && A.VERSION === '1.3.0');
+  t('loads', A && A.VERSION === '1.4.0-core.1');
   /* an old 1.0 save: workouts, old bests and settings without the new fields */
   const old = A.normalize({v:1, setup:true, profile:{name:'Sam', unit:'lb', target:3, focus:['legs']}, settings:{sound:true, motion:'full', theme:'steel', mode:'auto', simple:false, rest:90, lock:null},
     workouts:[{id:'w1', d:A.today(), start:Date.now() - 36e5, end:Date.now(), name:'Legs', items:[{ex:'squat', sets:[{w:135, r:5, done:true}]}]}], old:{squat:{w:345, r:1}, bench:{w:200, r:1}}});
