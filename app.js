@@ -2,7 +2,7 @@
    weight, progress photos and records. Everything lives only on this phone. */
 (() => {
 'use strict';
-const VERSION = '1.3.0';
+const VERSION = '1.4.0-core.1';
 const STORE_KEY = 'forge-state';
 const DB_NAME = 'forge-app';
 
@@ -1816,6 +1816,8 @@ function renderMore() {
       <button type="button" class="set" data-a="motion"><span>🌀</span><b>Motion</b><i>${S.settings.motion === 'calm' ? 'Calm' : 'Full'}</i></button>
       <button type="button" class="set" data-a="update"><span>✨</span><b>Check for updates</b><i>${VERSION}</i></button>
       <button type="button" class="set danger" data-a="erase"><span>🧹</span><b>Erase everything</b></button></div>
+    <div class="setlist">
+      <button type="button" class="set" data-a="core"><span>🧭</span><b>Summary for Flapjack Core</b><i>Plan and week only</i></button></div>
     <p class="mini center">Forge ${VERSION}. No account, no tracking. Your workouts, weight and photos never leave this phone.</p>`;
 }
 $('#moreBody').addEventListener('click', e => {
@@ -1835,8 +1837,51 @@ $('#moreBody').addEventListener('click', e => {
   else if (a === 'motion') { S.settings.motion = S.settings.motion === 'calm' ? 'full' : 'calm'; save(); applyLook(); renderMore(); sfx('tap'); }
   else if (a === 'update') checkUpdate();
   else if (a === 'erase') eraseSheet();
+  else if (a === 'core') coreSheet();
 });
 $('#moreBody').addEventListener('change', e => { if (e.target.id === 'restoreIn' && e.target.files[0]) readBackup(e.target.files[0]); });
+/* ---------------- summary for Flapjack Core (1.4.0-core.1) ----------------
+   A small, read-only summary that Morning Prep's Companion can show: what's next in
+   your plan, what you finished today, your last session and this week's count.
+   No weights, reps, body weight, measurements, photos, notes or exercise history.
+   Building it changes nothing. */
+const CORE_KIND = 'flapjack-health-summary';
+const coreMins = w => w.end && w.end > w.start ? Math.min(600, Math.round((w.end - w.start) / 6e4)) : null;
+const coreSession = w => w ? {date:w.d, name:String(w.name || 'Workout').slice(0, 60), sets:Math.min(500, doneSets(w)), minutes:coreMins(w)} : null;
+function coreSummary() {
+  const t = today(), p = curPlan(), nd = nextDay(p), wk = weekOf(t);
+  const done = S.workouts.filter(w => w.d === t && doneSets(w));
+  const before = [...S.workouts].reverse().find(w => w.d < t && doneSets(w)) || null;
+  return {kind:CORE_KIND, v:1, app:'forge', appVersion:VERSION, exportedAt:new Date().toISOString(), day:t,
+    plan:nd ? {name:String(p.name).slice(0, 60), next:String(nd.name).slice(0, 60), exercises:Math.min(60, nd.items.length), sets:Math.min(500, nd.items.reduce((n, x) => n + (x.sets || 0), 0))} : null,
+    today:done.length ? coreSession(done[done.length - 1]) : null, doneToday:Math.min(20, done.length),
+    active:!!(S.active && S.active.d === t),
+    last:coreSession(before),
+    week:{done:Math.min(7, weekCount(wk)), target:S.profile.target, streak:Math.min(520, weekStreak())}};
+}
+const coreText = () => JSON.stringify(coreSummary());
+function coreSheet() {
+  const x = coreSummary();
+  const line = w => `${esc(w.name)} · ${plural(w.sets, 'set')}${w.minutes ? ' · ' + w.minutes + ' min' : ''}`;
+  const sh = openSheet(`<h2>🧭 Summary for Flapjack Core</h2>
+    <p class="muted">Morning Prep can show today's workout next to your plan. This copies a small summary you paste into Morning Prep (Companion, then Sources), or saves it as a file.</p>
+    <div class="card pad core-prev">
+      ${x.today ? `<b>Done today: ${line(x.today)}</b>` : x.plan ? `<b>Up next: ${esc(x.plan.next)} · ${plural(x.plan.exercises, 'exercise')}</b>` : '<b>No plan picked yet</b>'}
+      <small>This week ${x.week.done} of ${x.week.target}${x.week.streak ? ' · ' + plural(x.week.streak, 'week') + ' in a row' : ''}</small>
+      ${x.last ? `<small>Last time: ${monDay(x.last.date)} · ${line(x.last)}</small>` : ''}</div>
+    <p class="mini">It includes the plan and day names, set counts, minutes and this week's count. No weights, reps, body weight, measurements or photos. Nothing is sent anywhere.</p>
+    <button type="button" class="btn" data-a="ccopy">Copy summary</button>
+    <button type="button" class="btn ghost" data-a="csave">Save as a file</button>`);
+  sh.onclick = async e => {
+    if (e.target.closest('[data-a="ccopy"]')) copyText(coreText(), 'Summary copied. Paste it in Morning Prep');
+    else if (e.target.closest('[data-a="csave"]')) {
+      const blob = new Blob([coreText()], {type:'application/json'});
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `forge-core-summary-${dayStr(Date.now())}.json`;
+      document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+      toast('Summary file saved');
+    }
+  };
+}
 function profileSheet() {
   const P = S.profile;
   const sh = openSheet(`<h2>🙂 You</h2><label class="field"><span>Your name</span><input id="pfn" maxlength="30" value="${esc(P.name)}"></label>
@@ -3569,6 +3614,6 @@ const musInfo = k => `<b>${esc(MUSCLES[k][0])}</b> <i>${esc(MUSCLES[k][1])}</i><
 // tiny hook for tests
 window.__forge = {get S() { return S; }, set S(v) { S = v; }, normalize, parsePlan, matchEx, score, e1rm, bestScore, bestSet, histFor, levelOf, xpFor, weekStreak, bestWeekStreak, weekCount,
   credits, statLevel, evaluate, goalProgress, coachLines, startWorkout, finishWorkout, checkSet, addExercise, curPlan, nextDay, suggest, plateText, logWeight, today, addDays, weekOf,
-  renderAll, setView, finishSetup, draftSetup, exById, STARTERS, PLAN_PROMPT, planToText, lineChart, VERSION,
+  renderAll, setView, finishSetup, draftSetup, exById, STARTERS, coreSummary, PLAN_PROMPT, planToText, lineChart, VERSION,
   setXP, workoutXP, effortOf, refEffort, navyBF, bwAt, EXB, FORM, formOf, PATTERNS, figureSVG, badSVG, muscleMap, formSheet, comebackLine, THEMES, VOICES, voice, say, labNote, themeSheet, voiceSheet, applyLook, MUSCLES};
 })();
